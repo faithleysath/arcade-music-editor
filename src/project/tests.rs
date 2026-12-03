@@ -143,7 +143,21 @@ fn readers_see_whole_projects_during_concurrent_saves() -> Result<()> {
             let (path, start) = (&path, &start);
             scope.spawn(move || {
                 start.wait();
+                #[cfg(unix)]
                 project.save(path).unwrap();
+                #[cfg(not(unix))]
+                if let Err(err) = project.save(path) {
+                    // Windows rejects MoveFileExW over a concurrently open destination with
+                    // ERROR_ACCESS_DENIED; temporary cleanup must still leave intact revisions.
+                    let is_sharing_denied = err
+                        .chain()
+                        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+                        .any(|io| io.kind() == std::io::ErrorKind::PermissionDenied);
+                    assert!(
+                        is_sharing_denied,
+                        "unexpected concurrent save error: {err:#}"
+                    );
+                }
             });
         }
         start.wait();
@@ -152,7 +166,10 @@ fn readers_see_whole_projects_during_concurrent_saves() -> Result<()> {
         }
         Ok(())
     })?;
+    #[cfg(unix)]
     assert!(revisions[1..].contains(&Project::read(&path)?));
+    #[cfg(not(unix))]
+    assert!(revisions.contains(&Project::read(&path)?));
     assert_eq!(fs::read_dir(dir.path())?.count(), 1);
     Ok(())
 }
