@@ -22,7 +22,7 @@ const RULE: u32 = 0x3A4154;
 #[derive(Clone, Copy)]
 pub(super) struct TrackGeometry {
     width: f32,
-    height: f32,
+    pub(super) height: f32,
     pub(super) gutter: f32,
     pub(super) header: f32,
     keys: u8,
@@ -275,6 +275,7 @@ fn half_cap(kind: NoteKind) -> f32 {
 enum NoteStyle {
     Normal,
     Selected,
+    EraseHover,
     Ghost { invalid: bool },
 }
 
@@ -316,7 +317,7 @@ fn paint_note(p: &mut Painter<'_>, g: TrackGeometry, entry: &TimedNote, style: N
     }
     let border = match style {
         NoteStyle::Selected => Some(0x22C55E),
-        NoteStyle::Ghost { invalid: true } => Some(0xF87171),
+        NoteStyle::EraseHover | NoteStyle::Ghost { invalid: true } => Some(0xF87171),
         _ => None,
     };
     if let Some(border) = border {
@@ -351,11 +352,14 @@ pub(super) fn track_canvas(view: &Editor, now: f64, cx: &Context<Editor>) -> imp
             let notes: Vec<_> = view
                 .index
                 .visible(from, through)
+                .filter(|n| !overlay.erased.contains(&n.note.id))
                 .map(|n| {
                     let in_box = overlay
                         .marquee
                         .is_some_and(|rect| g.note_bounds(n).intersects(&rect));
-                    let style = if in_box
+                    let style = if overlay.erase_hover == Some(n.note.id) {
+                        NoteStyle::EraseHover
+                    } else if in_box
                         || (!overlay.replace_selection && view.selected.contains(&n.note.id))
                     {
                         NoteStyle::Selected

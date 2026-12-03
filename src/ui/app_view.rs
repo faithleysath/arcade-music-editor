@@ -171,8 +171,10 @@ impl Editor {
         if !self.splitting && !self.seek_drag {
             self.track_up(e, window, cx);
         }
-        self.splitting = false;
-        self.seek_drag = false;
+        if e.button == MouseButton::Left {
+            self.splitting = false;
+            self.seek_drag = false;
+        }
     }
     pub(super) fn seek_pointer(&self, pos: Point<Pixels>) {
         let b = self.seek_bounds.get();
@@ -346,7 +348,7 @@ impl Editor {
             }
             Command::Step(direction) => {
                 let tick = self.index.tempo.sec_to_tick_f64(self.engine.time()).round() as i64;
-                self.engine.seek(
+                self.engine.scrub_to(
                     self.index
                         .tempo
                         .tick_to_sec(tick.saturating_add(direction * snap_ticks(self.snap))),
@@ -492,6 +494,8 @@ impl Render for Editor {
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_pointer))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish_pointer))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::finish_pointer))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::finish_pointer))
             .child(chrome::toolbar(self, cx))
             .child(
                 div()
@@ -531,9 +535,10 @@ impl Render for Editor {
                     )
                     .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(
                         preview_canvas(
-                            self,
+                            now,
                             now + tail.unwrap_or(0.0).min(fade + 0.001),
                             tail.is_some(),
+                            cx,
                         ),
                     )),
             )

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Added
+
+- **Paused Forward & Reverse Audio Scrubbing**:
+  - Scrolling the timeline with mouse wheel/trackpad or stepping with `↑` / `↓` while paused now drives lock-free varispeed audio scrubbing (`0.35×–3.0×`, forward and reverse) across the traversed audio span with click-free attack/release ramps and hitsound triggering on crossed notes.
+  - Resuming playback, pausing, or jumping directly via ruler/seek bar immediately silences any active scrub tail.
+- **Continuous Right-Click & Eraser Drag-to-Erase**:
+  - Right-clicking any note deletes it in any tool, and holding right-click (or left-click in the Eraser tool) while dragging sweeps continuously across multiple Tap and Hold notes using segment intersection so fast swipes never skip narrow notes.
+  - Swept notes disappear live in both timeline and radial preview canvases, commit as a single Undo step on release (including releases outside the track canvas), and can be cancelled cleanly with `Esc`; hovering with the Eraser tool highlights the target note.
+- **Live Cursor Note Projection in Radial Preview**:
+  - Hovering with Tap (`2`) or Hold (`3`), dragging a new Hold, or dragging/copying notes now projects the ghost note directly onto the right-hand 6K/8K radial preview canvas using the exact `RadialTiming` radius, scale, shape, and chord color (including 8K yellow chord guide rings, full-size judge-line projection, and red conflict tinting).
+  - Notes positioned beyond the current approach window render a subtle center spawn-origin indicator and lane guide ray so lane alignment stays clear before the note enters flight.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added
@@ -44,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Built-in practice chart (`折射练习`) synthesized on startup for immediate exploration.
 - **Modular library crate** with `desktop`, `audio`, and `--no-default-features` (pure chart model + archive) Cargo feature tiers.
 
-[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.1.0

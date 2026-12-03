@@ -38,7 +38,7 @@
 | `Delete` / `Backspace` | Delete selected notes |
 | `Alt/⌥ + ↑` / `Alt/⌥ + ↓` | Nudge selected notes later / earlier by one snap grid cell |
 | `Alt/⌥ + ←` / `Alt/⌥ + →` | Shift selected notes one lane left / right |
-| **Right-click on note** | Quick delete hovered note |
+| **Right-click / Right-drag on notes** | Quick delete or swipe-erase multiple notes in any tool as one undo step (`Esc` cancels mid-drag; Eraser tool supports left-drag too) |
 | **Drag empty space (Select tool)** | Rectangular marquee selection (intersects hold bodies) |
 | **`Shift` + Click / Marquee** | Add to or toggle selection |
 | **`Alt/⌥` + Drag selection** | Duplicate and drag selected notes |
@@ -50,9 +50,9 @@
 | Shortcut / Gesture | Action |
 | --- | --- |
 | `Space` | Play / Pause (with approach lead-in pre-roll) |
-| `↑` / `↓` | Step playhead forward / backward by one snap cell |
+| `↑` / `↓` | Step playhead forward / backward by one snap cell (with forward/reverse audio scrubbing when paused) |
 | `[` / `]` | Coarser / finer snap grid (`1/4` ↔ `1/64`) |
-| **Mouse wheel on timeline** | Scrub timeline forward / backward |
+| **Mouse wheel on timeline** | Scrub timeline forward / backward (with forward/reverse audio scrubbing when paused) |
 | **`⌘/Ctrl` + Mouse wheel** | Zoom timeline vertically around the judge line |
 | **Click left time ruler** | Jump playhead directly to clicked position |
 | **Drag center divider** | Resize split ratio between timeline (`20%–80%`) and radial preview |

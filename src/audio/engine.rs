@@ -31,6 +31,12 @@ impl LoopRange {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct ScrubTarget {
+    from: f64,
+    target: f64,
+}
+
 /// A seek or transport command installs a new clock. An in-flight callback can
 /// only publish to the clock it started with, including when it reaches EOF.
 struct Clock {
@@ -38,6 +44,8 @@ struct Clock {
     audible: Playhead,
     region: Option<LoopRange>,
     playing: AtomicBool,
+    scrub: Option<ScrubTarget>,
+    scrub_consumed: AtomicBool,
 }
 
 impl Clock {
@@ -51,6 +59,19 @@ impl Clock {
             source_frame: AtomicU64::new(frame.to_bits()),
             audible: Playhead::new(frame),
             playing: AtomicBool::new(playing),
+            scrub: None,
+            scrub_consumed: AtomicBool::new(false),
+        }
+    }
+
+    fn scrub(from: f64, target: f64, region: Option<LoopRange>) -> Self {
+        Self {
+            region,
+            source_frame: AtomicU64::new(target.to_bits()),
+            audible: Playhead::new(target),
+            playing: AtomicBool::new(false),
+            scrub: Some(ScrubTarget { from, target }),
+            scrub_consumed: AtomicBool::new(false),
         }
     }
 
@@ -360,15 +381,10 @@ impl Engine {
     }
 
     pub fn seek(&self, sec: f64) {
-        if sec.is_nan() {
+        let Some(frame) = self.clamp_frame(sec) else {
             return;
-        }
-        let end = self.shared.frames as f64;
-        let frame = if sec >= end / self.shared.source_rate {
-            end
-        } else {
-            source_frame(sec, self.shared.source_rate).clamp(0.0, end)
         };
+        let end = self.shared.frames as f64;
         self.shared.clock.rcu(|old| {
             Clock::new(
                 frame,
@@ -376,6 +392,47 @@ impl Engine {
                 old.region,
             )
         });
+    }
+
+    /// Seek the playhead and, while paused, drive forward/reverse audio scrubbing
+    /// across the traversed span. While playing, behaves identically to `seek`.
+    pub fn scrub_to(&self, sec: f64) {
+        let Some(frame) = self.clamp_frame(sec) else {
+            return;
+        };
+        let end = self.shared.frames as f64;
+        let has_error = self.shared.error.get().is_some();
+        self.shared.clock.rcu(|old| {
+            if self.playing(old) {
+                return Clock::new(frame, old.region.is_some() || frame < end, old.region);
+            }
+            let old_frame = self.song_frame(old, self.position(old).0);
+            if has_error || self.shared.frames == 0 || (frame - old_frame).abs() < 1e-9 {
+                return Clock::new(frame, false, old.region);
+            }
+            let from = match old.scrub {
+                Some(prev) if !old.scrub_consumed.load(Ordering::Acquire) => prev.from,
+                _ => old_frame.max(0.0),
+            };
+            if (frame - from).abs() < 1e-9 {
+                Clock::new(frame, false, old.region)
+            } else {
+                Clock::scrub(from, frame, old.region)
+            }
+        });
+    }
+
+    fn clamp_frame(&self, sec: f64) -> Option<f64> {
+        if sec.is_nan() {
+            return None;
+        }
+        let end = self.shared.frames as f64;
+        let frame = if sec >= end / self.shared.source_rate {
+            end
+        } else {
+            source_frame(sec, self.shared.source_rate).clamp(0.0, end)
+        };
+        Some(frame)
     }
 
     pub fn set_rate(&self, rate: f32) {
@@ -529,6 +586,49 @@ impl OneShot {
     }
 }
 
+const SCRUB_WINDOW_SEC: f64 = 0.075;
+const SCRUB_MIN_SPEED: f64 = 0.35;
+const SCRUB_MAX_SPEED: f64 = 3.0;
+const SCRUB_MAX_LAG_SEC: f64 = 0.35;
+const SCRUB_ATTACK_SEC: f64 = 0.004;
+const SCRUB_RELEASE_SEC: f64 = 0.006;
+const SCRUB_VEL_SLEW_SEC: f64 = 0.004;
+
+#[derive(Default)]
+struct ScrubState {
+    active: bool,
+    releasing: bool,
+    pos: f64,
+    target: f64,
+    vel: f64,
+    gain: f32,
+}
+
+impl ScrubState {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn update_target(&mut self, scrub: ScrubTarget, source_rate: f64) {
+        if !self.active {
+            self.active = true;
+            self.releasing = false;
+            self.pos = scrub.from;
+            self.target = scrub.target;
+            self.vel = 0.0;
+            self.gain = 0.0;
+        } else {
+            self.target = scrub.target;
+            self.releasing = false;
+        }
+        let max_lag = SCRUB_MAX_LAG_SEC * source_rate;
+        let diff = self.target - self.pos;
+        if diff.abs() > max_lag {
+            self.pos = self.target - diff.signum() * max_lag;
+        }
+    }
+}
+
 struct Mixer {
     output_rate: f64,
     channels: usize,
@@ -539,6 +639,7 @@ struct Mixer {
     cube_hit: OneShot,
     strong: OneShot,
     weak: OneShot,
+    scrub: ScrubState,
 }
 
 impl Mixer {
@@ -553,6 +654,7 @@ impl Mixer {
             cube_hit: OneShot::new(sounds.cube_hit),
             strong: OneShot::new(sounds.strong),
             weak: OneShot::new(sounds.weak),
+            scrub: ScrubState::default(),
         }
     }
 
@@ -590,18 +692,49 @@ impl Mixer {
             (&mut self.hit, &mut self.cube_hit)
         };
         inactive.clear();
-        if changed || self.hit_switch != hit_switch {
+        let playing = clock.playing.load(Ordering::Acquire);
+        let continuing_scrub = !playing && clock.scrub.is_some();
+        if changed {
+            if let Some(scrub) = clock.scrub {
+                clock.scrub_consumed.store(true, Ordering::Release);
+                self.scrub.update_target(scrub, shared.source_rate);
+            } else {
+                self.scrub.reset();
+            }
+        }
+        if (changed && !continuing_scrub) || self.hit_switch != hit_switch {
             hit.clear();
         }
-        if changed || self.meter_switch != meter_switch {
+        if (changed && !continuing_scrub) || self.meter_switch != meter_switch {
             self.strong.clear();
             self.weak.clear();
         }
         self.hit_switch = hit_switch;
         self.meter_switch = meter_switch;
-        let playing = clock.playing.load(Ordering::Acquire);
+        if shared.error.get().is_some() {
+            self.scrub.reset();
+            output.fill(T::EQUILIBRIUM);
+            return;
+        }
         let ringing = hit.remaining != 0 || self.strong.remaining != 0 || self.weak.remaining != 0;
-        if shared.error.get().is_some() || (!playing && !ringing) {
+        if !playing && self.scrub.active {
+            Self::render_scrub(
+                &mut self.scrub,
+                self.output_rate,
+                self.channels,
+                shared,
+                &clock,
+                &schedule,
+                hit_switch & 1 != 0,
+                hit,
+                &mut self.strong,
+                &mut self.weak,
+                pcm,
+                output,
+            );
+            return;
+        }
+        if !playing && !ringing {
             output.fill(T::EQUILIBRIUM);
             return;
         }
@@ -701,6 +834,121 @@ impl Mixer {
                     .queue(stamp, start, end, shared.source_rate * f64::from(speed));
             }
             clock.publish(end, region.is_none() && end >= end_frame);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_scrub<T: SizedSample + FromSample<f32>>(
+        scrub: &mut ScrubState,
+        output_rate: f64,
+        channels: usize,
+        shared: &Shared,
+        clock: &Arc<Clock>,
+        schedule: &Schedule,
+        hitsound_enabled: bool,
+        hit: &mut OneShot,
+        strong: &mut OneShot,
+        weak: &mut OneShot,
+        pcm: &[f32],
+        output: &mut [T],
+    ) {
+        let ceiling = if T::FORMAT.is_float() {
+            1.0
+        } else {
+            1.0_f32.next_down()
+        };
+        let end_frame = shared.frames as f64;
+        let ratio = shared.source_rate / output_rate;
+        let min_step = SCRUB_MIN_SPEED * ratio;
+        let max_step = SCRUB_MAX_SPEED * ratio;
+        let window_frames = (SCRUB_WINDOW_SEC * output_rate).max(1.0);
+        let attack_step = (1.0 / (SCRUB_ATTACK_SEC * output_rate).max(1.0)) as f32;
+        let release_step = (1.0 / (SCRUB_RELEASE_SEC * output_rate).max(1.0)) as f32;
+        let slew = 1.0 - (-1.0 / (SCRUB_VEL_SLEW_SEC * output_rate).max(1.0)).exp();
+        let (stereo, _) = pcm.as_chunks::<2>();
+        let mut frames = output.chunks_exact_mut(channels);
+        for frame in frames.by_ref() {
+            let mut sample_pos = None;
+            if scrub.active {
+                let diff = scrub.target - scrub.pos;
+                if !scrub.releasing {
+                    if diff.abs() <= min_step * 0.5 {
+                        scrub.pos = scrub.target;
+                        scrub.releasing = true;
+                        scrub.gain = (scrub.gain - release_step).max(0.0);
+                        sample_pos = Some(scrub.pos);
+                        if scrub.gain == 0.0 {
+                            scrub.active = false;
+                            scrub.vel = 0.0;
+                        }
+                    } else {
+                        let raw = diff / window_frames;
+                        let desired = raw.signum() * raw.abs().clamp(min_step, max_step);
+                        if scrub.gain == 0.0 {
+                            scrub.vel = desired;
+                        } else {
+                            scrub.vel += (desired - scrub.vel) * slew;
+                        }
+                        let old_pos = scrub.pos;
+                        let mut next_pos = (old_pos + scrub.vel).clamp(0.0, end_frame);
+                        if (diff > 0.0 && scrub.vel > 0.0 && next_pos >= scrub.target)
+                            || (diff < 0.0 && scrub.vel < 0.0 && next_pos <= scrub.target)
+                        {
+                            next_pos = scrub.target;
+                            scrub.releasing = true;
+                        }
+                        if hitsound_enabled && (next_pos - old_pos).abs() > 0.0 {
+                            let lo = old_pos.min(next_pos).max(0.0);
+                            let hi = old_pos.max(next_pos).max(0.0);
+                            let heads = schedule
+                                .before(hi, true, false)
+                                .hits
+                                .saturating_sub(schedule.before(lo, true, false).hits);
+                            if heads > 0 {
+                                hit.trigger(1.0 + 0.22 * (heads - 1).min(3) as f32);
+                            }
+                        }
+                        sample_pos = Some(if scrub.vel < 0.0 { next_pos } else { old_pos });
+                        scrub.pos = next_pos;
+                        scrub.gain = (scrub.gain + attack_step).min(1.0);
+                    }
+                } else {
+                    scrub.gain = (scrub.gain - release_step).max(0.0);
+                    sample_pos = Some(scrub.pos);
+                    if scrub.gain == 0.0 {
+                        scrub.active = false;
+                        scrub.vel = 0.0;
+                    }
+                }
+            }
+            let effect = hit.next() + strong.next() + weak.next();
+            let (left, right) = if scrub.gain > 0.0 && !stereo.is_empty() {
+                sample_pos
+                    .filter(|pos| (0.0..=end_frame).contains(pos))
+                    .map_or((0.0, 0.0), |pos| {
+                        let max_index = (stereo.len() - 1) as f64;
+                        let clamped = pos.clamp(0.0, max_index);
+                        let (l, r) = stereo_at(stereo, clamped, None);
+                        (l * scrub.gain, r * scrub.gain)
+                    })
+            } else {
+                (0.0, 0.0)
+            };
+            let output_sample = |s: f32| T::from_sample((s + effect).clamp(-1.0, ceiling));
+            if frame.len() == 1 {
+                frame[0] = output_sample(0.5 * left + 0.5 * right);
+            } else {
+                frame[0] = output_sample(left);
+                frame[1] = output_sample(right);
+                frame[2..].fill(T::EQUILIBRIUM);
+            }
+        }
+        frames.into_remainder().fill(T::EQUILIBRIUM);
+        let latest = shared.clock.load();
+        if shared.error.get().is_some() || (!Arc::ptr_eq(clock, &latest) && latest.scrub.is_none())
+        {
+            scrub.reset();
+            output.fill(T::EQUILIBRIUM);
         }
     }
 }
@@ -1108,5 +1356,75 @@ mod tests {
                 16384, 40960, 32768, 32768, 32768, 32768, 32768, 32768, 32768
             ]
         );
+    }
+
+    #[test]
+    fn paused_scrub_plays_forward_and_reverse_audio_and_triggers_hitsounds() {
+        let rate = 44_100;
+        let frames = rate as usize;
+        let mut chart = ChartData::default();
+        chart.notes.push(Note::tap(1, 0, 960)); // 0.25s at 120 BPM
+        let engine = engine(&chart, rate, frames);
+        let mut sounds = pulses();
+        sounds.hit = vec![0.25; 8];
+        let mut mixer = Mixer::new(rate, 1, sounds);
+        // Linear ramp so forward samples strictly increase and reverse samples strictly decrease.
+        let pcm: Vec<f32> = (0..frames)
+            .flat_map(|i| {
+                let v = i as f32 / frames as f32 * 0.5;
+                [v, v]
+            })
+            .collect();
+
+        // Coalesce two scrub steps before the audio callback runs: 0.10s -> 0.20s -> 0.30s.
+        engine.seek(0.10);
+        engine.scrub_to(0.20);
+        engine.scrub_to(0.30);
+        assert!(!engine.is_playing());
+        assert!((engine.time() - 0.30).abs() < 1e-6);
+
+        let mut forward = vec![0.0_f32; (rate as usize) / 2];
+        mixer.render(&engine.shared, &pcm, &mut forward);
+        // Hitsound at 0.25s was crossed, so peak exceeds max ramp value at 0.30s (0.15).
+        let peak = forward.iter().copied().fold(0.0_f32, f32::max);
+        assert!(
+            peak > 0.25,
+            "expected hitsound during forward scrub, got peak {peak}"
+        );
+        // Once settled, subsequent output is silent.
+        let mut tail = vec![0.0_f32; 512];
+        mixer.render(&engine.shared, &pcm, &mut tail);
+        assert!(tail.iter().all(|&s| s == 0.0));
+
+        // Disable hitsound and compare steady-region slopes for forward vs reverse scrub.
+        engine.set_hitsound(false);
+        engine.seek(0.20);
+        engine.scrub_to(0.35);
+        let mut fwd = vec![0.0_f32; 4096];
+        mixer.render(&engine.shared, &pcm, &mut fwd);
+        // After the ~4ms (176-sample) attack ramp, samples strictly increase.
+        assert!(fwd[1500] > fwd[400] && fwd[400] > 0.0);
+
+        engine.seek(0.35);
+        engine.scrub_to(0.20);
+        assert!(!engine.is_playing());
+        assert!((engine.time() - 0.20).abs() < 1e-6);
+        let mut rev = vec![0.0_f32; 4096];
+        mixer.render(&engine.shared, &pcm, &mut rev);
+        // After the ~4ms attack ramp, reverse scrub walks backward down the ramp.
+        assert!(rev[400] > rev[1500] && rev[1500] > 0.0);
+
+        // Non-scrub seek or pause immediately silences an active scrub.
+        engine.seek(0.20);
+        let mut silent = vec![0.0_f32; 256];
+        mixer.render(&engine.shared, &pcm, &mut silent);
+        assert!(silent.iter().all(|&s| s == 0.0));
+
+        // While playing, scrub_to preserves playback just like seek.
+        engine.toggle();
+        assert!(engine.is_playing());
+        engine.scrub_to(0.40);
+        assert!(engine.is_playing());
+        assert!((engine.time() - 0.40).abs() < 1e-6);
     }
 }

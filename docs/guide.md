@@ -23,8 +23,9 @@ Before placing notes, make sure the grid matches the music:
 ## 3. Place Tap & Hold Notes
 
 - Set grid snap density with `[` / `]` (`1/4` for beats, `1/8` for half-beats, `1/16` for sixteenth subdivisions, up to `1/64`).
-- Press **`2`** (Tap tool) and click any lane on the timeline to place a Tap note.
+- Press **`2`** (Tap tool) and click any lane on the timeline to place a Tap note. While moving the cursor over the lanes, the right radial preview projects the ghost note at its actual position, scale, and shape (or as a subtle center spawn hint when beyond the approach window).
 - Press **`3`** (Hold tool), click the start tick, and drag upward to the release tick to create a Hold note.
+- Right-click any note—or hold right-click and sweep across notes—in any tool to erase continuously as a single undo step (the Eraser tool `4` supports left-drag sweeping too).
 - Two or more notes starting on the exact same tick are automatically highlighted as a **chord** (yellow in 8K, amber in 6K) with a radial chord arc in the circular preview.
 
 ## 4. Arrange & Refine Efficiently

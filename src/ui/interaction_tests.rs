@@ -512,3 +512,157 @@ fn arrow_keys_advance_by_the_current_bracket_selected_snap(cx: &mut TestAppConte
     ui.cx.simulate_keystrokes("down [");
     assert_eq!(state(ui.cx), (16, 0.0));
 }
+
+#[gpui::test]
+fn right_drag_and_eraser_drag_sweep_multiple_notes_in_one_undo_step(cx: &mut TestAppContext) {
+    let mut ui = Workspace::open(cx);
+    ui.cx.simulate_keystrokes("2");
+    ui.click(0, 960);
+    ui.click(1, 1440);
+    ui.click(2, 1920);
+    ui.cx.simulate_keystrokes("3");
+    ui.drag(ui.at(3, 960), ui.at(3, 2400));
+    let all = ui.notes();
+    assert_eq!(all.len(), 4);
+
+    // Stay in Tap tool: right-drag starting on empty space across 3 notes, releasing outside tracks
+    // above the header without crossing the untouched lane-3 hold.
+    ui.cx.simulate_keystrokes("2");
+    let start = ui.at(0, 480);
+    let mid = ui.at(1, 1440);
+    let end = ui.at(2, 1920);
+    let release = ui.view.read_with(ui.cx, |v, _| {
+        point(end.x, v.track_bounds.get().top() - px(12.0))
+    });
+    ui.cx
+        .simulate_mouse_down(start, MouseButton::Right, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(ui.at(0, 960), MouseButton::Right, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(mid, MouseButton::Right, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(end, MouseButton::Right, Modifiers::none());
+    // Live preview hides swept notes before release.
+    let erased_live = ui.view.read_with(ui.cx, |v, _| {
+        let g = geometry(
+            v.track_bounds.get(),
+            v.chart.settings.key_count,
+            v.engine.time(),
+            v.pps,
+        );
+        (
+            v.track_overlay(g).erased.len(),
+            v.preview_overlay(g).erased.len(),
+        )
+    });
+    assert_eq!(erased_live, (3, 3));
+    ui.cx
+        .simulate_mouse_up(release, MouseButton::Right, Modifiers::none());
+    assert_eq!(ui.notes(), [all[3]]);
+
+    // Entire right-drag stroke undoes in one step.
+    ui.cx.simulate_keystrokes("secondary-z");
+    assert_eq!(ui.notes(), all);
+
+    // Pressing Escape during a right-drag cancels without touching the chart or undo stack.
+    ui.cx
+        .simulate_mouse_down(ui.at(0, 960), MouseButton::Right, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(ui.at(3, 1440), MouseButton::Right, Modifiers::none());
+    ui.cx.simulate_keystrokes("escape");
+    ui.cx
+        .simulate_mouse_up(ui.at(3, 1440), MouseButton::Right, Modifiers::none());
+    assert_eq!(ui.notes(), all);
+
+    // Eraser tool highlights hovered note and supports left-drag multi-erase in one undo step.
+    ui.cx.simulate_keystrokes("4");
+    ui.cx
+        .simulate_mouse_move(ui.at(3, 1440), None, Modifiers::none());
+    let hover = ui.view.read_with(ui.cx, |v, _| {
+        let g = geometry(
+            v.track_bounds.get(),
+            v.chart.settings.key_count,
+            v.engine.time(),
+            v.pps,
+        );
+        v.track_overlay(g).erase_hover
+    });
+    assert_eq!(hover, Some(all[3].id));
+    // Single straight left-drag jump from (lane 1, 1440) to (lane 3, 2400) sweeps right through
+    // the narrow Tap at (lane 2, 1920) and the Hold on lane 3 in one undo step.
+    let from = ui.at(1, 1440);
+    let to = ui.at(3, 2400);
+    ui.cx
+        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    ui.cx
+        .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    assert_eq!(ui.notes(), [all[0]]);
+    ui.cx.simulate_keystrokes("secondary-z");
+    assert_eq!(ui.notes(), all);
+}
+
+#[gpui::test]
+fn cursor_note_projects_into_preview_overlay_for_tap_and_hold(cx: &mut TestAppContext) {
+    let mut ui = Workspace::open(cx);
+    ui.cx.simulate_keystrokes("2");
+    ui.click(0, 960);
+
+    let preview = |cx: &VisualTestContext| {
+        ui.view.read_with(cx, |v, _| {
+            let g = geometry(
+                v.track_bounds.get(),
+                v.chart.settings.key_count,
+                v.engine.time(),
+                v.pps,
+            );
+            let o = v.preview_overlay(g);
+            (o.ghosts, o.invalid)
+        })
+    };
+
+    // Hovering a chord partner on another lane produces a valid Yellow Tap ghost.
+    ui.cx
+        .simulate_mouse_move(ui.at(4, 960), None, Modifiers::none());
+    let (ghosts, invalid) = preview(ui.cx);
+    assert!(!invalid);
+    assert_eq!(ghosts.len(), 1);
+    assert_eq!(ghosts[0].note.lane, 4);
+    assert_eq!(ghosts[0].note.start_tick, 960);
+    assert_eq!(ghosts[0].color, crate::model::NoteColor::Yellow);
+
+    // Hovering on top of the existing Tap produces an invalid ghost.
+    ui.cx
+        .simulate_mouse_move(ui.at(0, 960), None, Modifiers::none());
+    let (ghosts, invalid) = preview(ui.cx);
+    assert!(invalid);
+    assert_eq!(ghosts.len(), 1);
+
+    // Switching to Hold tool projects a 1-snap Hold, and dragging updates its live duration.
+    ui.cx.simulate_keystrokes("3");
+    let head = ui.at(2, 960);
+    let tail = ui.at(2, 2400);
+    ui.cx.simulate_mouse_move(head, None, Modifiers::none());
+    let (ghosts, invalid) = preview(ui.cx);
+    assert!(!invalid);
+    assert_eq!(ghosts[0].note, Note::hold(ghosts[0].note.id, 2, 960, 480));
+
+    ui.cx
+        .simulate_mouse_down(head, MouseButton::Left, Modifiers::none());
+    ui.cx
+        .simulate_mouse_move(tail, MouseButton::Left, Modifiers::none());
+    let (ghosts, invalid) = preview(ui.cx);
+    assert!(!invalid);
+    assert_eq!(ghosts[0].note, Note::hold(ghosts[0].note.id, 2, 960, 1440));
+    ui.cx
+        .simulate_mouse_up(tail, MouseButton::Left, Modifiers::none());
+
+    // Leaving the track canvas clears the preview ghost.
+    let outside = ui
+        .view
+        .read_with(ui.cx, |v, _| v.track_bounds.get().right() + px(24.0));
+    ui.cx
+        .simulate_mouse_move(point(outside, head.y), None, Modifiers::none());
+    assert!(preview(ui.cx).0.is_empty());
+}

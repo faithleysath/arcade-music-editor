@@ -1,14 +1,20 @@
 use super::{
     app_view::Editor,
+    interaction::PreviewOverlay,
     paint::{Painter, ink, note_color},
+    track_canvas::geometry,
 };
-use crate::model::{NoteColor, NoteIndex, RadialState, RadialTiming, TimedNote, theta};
-use gpui::{IntoElement, Styled, canvas};
+use crate::model::{NoteColor, NoteIndex, NoteKind, RadialState, RadialTiming, TimedNote, theta};
+use gpui::{Context, IntoElement, Styled, canvas};
 use std::{collections::HashSet, sync::Arc};
 
 const BACKGROUND: u32 = 0x0B0D12;
 const FACE: u32 = 0x181924;
 const WHITE: u32 = 0xFFF9FA;
+const INVALID_COLOR: u32 = 0xF87171;
+const GHOST_ALPHA: f32 = 0.52;
+const SPAWN_HINT_ALPHA: f32 = 0.24;
+const JUDGE_EPSILON: f64 = 1e-6;
 const KEY_LABELS: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
 
 struct Ray {
@@ -26,14 +32,32 @@ impl Ray {
     }
 }
 
-pub(super) fn preview_canvas(view: &Editor, now: f64, finished: bool) -> impl IntoElement {
-    let finish_at = finished.then_some(view.audio.duration_sec);
-    let keys = view.chart.settings.key_count;
-    let speed = view.chart.settings.default_note_speed;
-    let index = Arc::clone(&view.index);
+pub(super) fn preview_canvas(
+    track_now: f64,
+    now: f64,
+    finished: bool,
+    cx: &Context<Editor>,
+) -> impl IntoElement {
+    let editor = cx.entity();
     canvas(
-        |_, _, _| (),
-        move |bounds, (), window, cx| {
+        move |_, _, cx| {
+            let view = editor.read(cx);
+            let g = geometry(
+                view.track_bounds.get(),
+                view.chart.settings.key_count,
+                track_now,
+                view.pps,
+            );
+            let overlay = view.preview_overlay(g);
+            (
+                Arc::clone(&view.index),
+                view.chart.settings.key_count,
+                view.chart.settings.default_note_speed,
+                finished.then_some(view.audio.duration_sec),
+                overlay,
+            )
+        },
+        move |bounds, (index, keys, speed, finish_at, overlay), window, cx| {
             let size = [bounds.size.width.into(), bounds.size.height.into()];
             paint_preview(
                 &mut Painter::new(bounds, window, cx),
@@ -43,12 +67,14 @@ pub(super) fn preview_canvas(view: &Editor, now: f64, finished: bool) -> impl In
                 speed,
                 now,
                 finish_at,
+                &overlay,
             );
         },
     )
     .size_full()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_preview(
     p: &mut Painter<'_>,
     [width, height]: [f32; 2],
@@ -57,6 +83,7 @@ fn paint_preview(
     speed: f32,
     now: f64,
     finish_at: Option<f64>,
+    overlay: &PreviewOverlay,
 ) {
     let cube = keys == 6;
     // The six receptors sit at the midpoints of the hexagon's sides.
@@ -73,7 +100,17 @@ fn paint_preview(
         0.0,
         clear,
     );
-    paint_stage(p, center, judge, index, keys, speed, now, finish_at);
+    paint_stage_with_overlay(
+        p,
+        center,
+        judge,
+        index,
+        keys,
+        speed,
+        now,
+        finish_at,
+        Some(overlay),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -86,6 +123,67 @@ pub(super) fn paint_stage(
     speed: f32,
     now: f64,
     finish_at: Option<f64>,
+) {
+    paint_stage_with_overlay(p, center, judge, index, keys, speed, now, finish_at, None);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GhostVisual {
+    /// Note is at or inside the active radial travel, hold, or hit-flash window at `now`.
+    Active(RadialState),
+    /// Note has not spawned yet at `now` (`start_sec > now + timing.approach`).
+    PendingSpawn,
+}
+
+fn ghost_visual(entry: &TimedNote, now: f64, timing: RadialTiming) -> Option<GhostVisual> {
+    if entry.start_sec > now + timing.approach {
+        return Some(GhostVisual::PendingSpawn);
+    }
+    let progress = |at: f64| (1.0_f64 - (at - now) / timing.approach).clamp(0.0, 1.0);
+    match entry.note.kind {
+        NoteKind::Tap => {
+            if entry.start_sec >= now - JUDGE_EPSILON {
+                Some(GhostVisual::Active(RadialState::Tap {
+                    progress: progress(entry.start_sec),
+                }))
+            } else {
+                (now < entry.start_sec + timing.afterglow).then(|| {
+                    GhostVisual::Active(RadialState::Flash {
+                        intensity: (1.0 - (now - entry.start_sec) / timing.afterglow)
+                            .clamp(0.0, 1.0),
+                    })
+                })
+            }
+        }
+        NoteKind::Hold => {
+            if entry.end_sec >= now - JUDGE_EPSILON {
+                Some(GhostVisual::Active(RadialState::Hold {
+                    head: progress(entry.start_sec),
+                    tail: progress(entry.end_sec),
+                    pressed: now >= entry.start_sec - JUDGE_EPSILON,
+                }))
+            } else {
+                (now < entry.end_sec + timing.afterglow).then(|| {
+                    GhostVisual::Active(RadialState::Flash {
+                        intensity: (1.0 - (now - entry.end_sec) / timing.afterglow).clamp(0.0, 1.0),
+                    })
+                })
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_stage_with_overlay(
+    p: &mut Painter<'_>,
+    center: [f32; 2],
+    judge: f32,
+    index: &NoteIndex,
+    keys: u8,
+    speed: f32,
+    now: f64,
+    finish_at: Option<f64>,
+    overlay: Option<&PreviewOverlay>,
 ) {
     if judge <= 0.0 {
         return;
@@ -104,11 +202,12 @@ pub(super) fn paint_stage(
     let timing = RadialTiming::new(keys, speed);
     let visible: Vec<_> = visible_states(index, now, timing)
         .filter(|(entry, state)| {
-            finish_at.is_none_or(|end| {
-                entry.start_sec < end
-                    && entry.end_sec <= end
-                    && matches!(state, RadialState::Flash { .. })
-            })
+            overlay.is_none_or(|o| !o.erased.contains(&entry.note.id))
+                && finish_at.is_none_or(|end| {
+                    entry.start_sec < end
+                        && entry.end_sec <= end
+                        && matches!(state, RadialState::Flash { .. })
+                })
         })
         .collect();
     let mut lights = [(WHITE, 0.0); 8];
@@ -171,7 +270,7 @@ pub(super) fn paint_stage(
         let hue = note_color(keys, entry.color);
         match state {
             RadialState::Flash { intensity } => {
-                paint_hit(p, ray, judge, hue, intensity as f32, cube)
+                paint_hit(p, ray, judge, hue, intensity as f32, 1.0, cube)
             }
             RadialState::Tap { progress } | RadialState::Hold { head: progress, .. }
                 if !cube
@@ -226,6 +325,141 @@ pub(super) fn paint_stage(
                 }
             }
             RadialState::Flash { .. } => (),
+        }
+    }
+
+    if let Some(overlay) = overlay {
+        paint_ghosts(
+            p,
+            center,
+            judge,
+            lanes,
+            keys,
+            timing,
+            now,
+            overlay,
+            &mut guides,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_ghosts(
+    p: &mut Painter<'_>,
+    center: [f32; 2],
+    judge: f32,
+    lanes: &[Ray],
+    keys: u8,
+    timing: RadialTiming,
+    now: f64,
+    overlay: &PreviewOverlay,
+    guides: &mut HashSet<i64>,
+) {
+    let cube = keys == 6;
+    let clear = ink(0, 0.0);
+    let spawn_dist = timing.radius(0.0, f64::from(judge)) as f32;
+    let mut rendered = Vec::with_capacity(overlay.ghosts.len());
+    for entry in &overlay.ghosts {
+        if usize::from(entry.note.lane) >= lanes.len() {
+            continue;
+        }
+        let Some(visual) = ghost_visual(entry, now, timing) else {
+            continue;
+        };
+        let ray = &lanes[usize::from(entry.note.lane)];
+        let hue = if overlay.invalid {
+            INVALID_COLOR
+        } else {
+            note_color(keys, entry.color)
+        };
+        if let GhostVisual::Active(
+            RadialState::Tap { progress } | RadialState::Hold { head: progress, .. },
+        ) = visual
+            && !cube
+            && !overlay.invalid
+            && entry.color == NoteColor::Yellow
+            && progress < 1.0
+            && guides.insert(entry.note.start_tick)
+        {
+            let distance = timing.radius(progress, f64::from(judge)) as f32;
+            let scale = timing.scale(progress) as f32;
+            p.circle(
+                center,
+                distance,
+                clear,
+                (judge * 0.005).max(0.8),
+                ink(hue, 0.55 * scale * spawn_opacity(cube, scale) * GHOST_ALPHA),
+            );
+        }
+        rendered.push((entry, ray, hue, visual));
+    }
+    for (entry, ray, hue, visual) in rendered {
+        match visual {
+            GhostVisual::PendingSpawn => {
+                paint_spawn_hint(p, ray, judge, spawn_dist, entry.note.kind, hue, cube);
+            }
+            GhostVisual::Active(RadialState::Tap { progress }) => {
+                let distance = timing.radius(progress, f64::from(judge)) as f32;
+                let scale = timing.scale(progress) as f32;
+                let radius = judge * 0.10 * scale;
+                if radius < 1.5 {
+                    paint_spawn_hint(p, ray, judge, spawn_dist, NoteKind::Tap, hue, cube);
+                } else {
+                    let color = NoteInk {
+                        hue,
+                        opacity: spawn_opacity(cube, scale) * GHOST_ALPHA,
+                    };
+                    paint_ring(p, ray.point(distance, 0.0), radius, color, cube);
+                }
+            }
+            GhostVisual::Active(RadialState::Hold {
+                head,
+                tail,
+                pressed,
+            }) => {
+                let distances = [head, tail].map(|v| timing.radius(v, f64::from(judge)) as f32);
+                let scale = timing.scale(head) as f32;
+                let width = judge * if cube { 0.081 } else { 0.084 } * scale;
+                if width < 1.5 {
+                    paint_spawn_hint(p, ray, judge, spawn_dist, NoteKind::Hold, hue, cube);
+                } else {
+                    let color = NoteInk {
+                        hue,
+                        opacity: spawn_opacity(cube, scale) * GHOST_ALPHA,
+                    };
+                    paint_hold(p, ray, width, distances, color, cube, pressed);
+                }
+            }
+            GhostVisual::Active(RadialState::Flash { intensity }) => {
+                paint_hit(p, ray, judge, hue, intensity as f32, GHOST_ALPHA, cube);
+            }
+        }
+    }
+}
+
+fn paint_spawn_hint(
+    p: &mut Painter<'_>,
+    ray: &Ray,
+    judge: f32,
+    spawn_dist: f32,
+    kind: NoteKind,
+    hue: u32,
+    cube: bool,
+) {
+    let spawn_at = ray.point(spawn_dist, 0.0);
+    let judge_at = ray.point(judge, 0.0);
+    p.segment(spawn_at, judge_at, (judge * 0.005).max(1.0), ink(hue, 0.14));
+    let color = NoteInk {
+        hue,
+        opacity: SPAWN_HINT_ALPHA,
+    };
+    match kind {
+        NoteKind::Tap => paint_ring(p, spawn_at, judge * 0.042, color, cube),
+        NoteKind::Hold => {
+            let width = judge * 0.036;
+            let head = (spawn_dist + judge * 0.028).min(judge);
+            let tail = (spawn_dist - judge * 0.018).max(0.0);
+            paint_hold(p, ray, width, [head, tail], color, cube, false);
         }
     }
 }
@@ -322,13 +556,27 @@ fn paint_ring(p: &mut Painter<'_>, at: [f32; 2], r: f32, color: NoteInk, cube: b
     }
 }
 
-fn paint_hit(p: &mut Painter<'_>, ray: &Ray, judge: f32, hue: u32, level: f32, cube: bool) {
+fn paint_hit(
+    p: &mut Painter<'_>,
+    ray: &Ray,
+    judge: f32,
+    hue: u32,
+    level: f32,
+    opacity: f32,
+    cube: bool,
+) {
     let age = 1.0 - level;
     let radius = judge * (0.055 + age * if cube { 0.09 } else { 0.16 });
     let at = ray.point(judge, 0.0);
     let clear = ink(0, 0.0);
     if cube {
-        p.circle(at, radius, clear, judge * 0.009, ink(hue, 0.9 * level));
+        p.circle(
+            at,
+            radius,
+            clear,
+            judge * 0.009,
+            ink(hue, 0.9 * level * opacity),
+        );
     } else {
         // Three expanding facets hug the rim; the playfield stays clear ahead of the next hit.
         for (shift, scale) in [(0.0, 0.75), (-0.77, 0.42), (0.77, 0.42)] {
@@ -341,13 +589,19 @@ fn paint_hit(p: &mut Painter<'_>, ray: &Ray, judge: f32, hue: u32, level: f32, c
                 (judge * 0.012).max(0.8),
                 ink(
                     0xFFE977,
-                    (age * 10.0 + 0.45).min(1.0) * (level * 2.5).min(1.0),
+                    (age * 10.0 + 0.45).min(1.0) * (level * 2.5).min(1.0) * opacity,
                 ),
                 true,
             );
         }
     }
-    p.circle(at, radius * 0.35 * level, ink(WHITE, level), 0.0, clear);
+    p.circle(
+        at,
+        radius * 0.35 * level,
+        ink(WHITE, level * opacity),
+        0.0,
+        clear,
+    );
 }
 
 /// The ends move independently along the lane. Both use the same lateral offset.
@@ -477,5 +731,60 @@ mod tests {
         );
         assert!(matches!(visible_states(&index, spawn, timing).next(),
             Some((_, RadialState::Tap { progress })) if progress < 1e-12));
+    }
+
+    #[test]
+    fn ghost_visual_matches_actual_flight_judge_and_pending_spawn_window() {
+        for keys in [6, 8] {
+            let timing = RadialTiming::new(keys, 7.0);
+            let tap = TimedNote {
+                note: Note::tap(0, 1, 1920),
+                start_sec: 2.0,
+                end_sec: 2.0,
+                color: NoteColor::Blue,
+            };
+            // Future beyond approach shows pending center spawn hint.
+            assert_eq!(
+                ghost_visual(&tap, 2.0 - timing.approach - 0.1, timing),
+                Some(GhostVisual::PendingSpawn)
+            );
+            // Mid-approach matches real radial progress.
+            let mid_now = 2.0 - timing.approach * 0.5;
+            assert!(matches!(
+                ghost_visual(&tap, mid_now, timing),
+                Some(GhostVisual::Active(RadialState::Tap { progress })) if (progress - 0.5).abs() < 1e-9
+            ));
+            // Directly on the judge line stays a full-size Tap ring at progress = 1.0.
+            assert_eq!(
+                ghost_visual(&tap, 2.0, timing),
+                Some(GhostVisual::Active(RadialState::Tap { progress: 1.0 }))
+            );
+            // Recently passed within afterglow shows hit flash; older disappears.
+            assert!(matches!(
+                ghost_visual(&tap, 2.0 + timing.afterglow * 0.5, timing),
+                Some(GhostVisual::Active(RadialState::Flash { intensity })) if (intensity - 0.5).abs() < 1e-9
+            ));
+            assert_eq!(ghost_visual(&tap, 2.0 + timing.afterglow, timing), None);
+
+            // Hold note shows pending spawn before approach and pressed state when straddling now.
+            let hold = TimedNote {
+                note: Note::hold(0, 2, 1920, 1920),
+                start_sec: 2.0,
+                end_sec: 3.0,
+                color: NoteColor::Yellow,
+            };
+            assert_eq!(
+                ghost_visual(&hold, 2.0 - timing.approach - 0.2, timing),
+                Some(GhostVisual::PendingSpawn)
+            );
+            assert!(matches!(
+                ghost_visual(&hold, 2.2, timing),
+                Some(GhostVisual::Active(RadialState::Hold {
+                    head,
+                    pressed: true,
+                    ..
+                })) if (head - 1.0).abs() < 1e-9
+            ));
+        }
     }
 }

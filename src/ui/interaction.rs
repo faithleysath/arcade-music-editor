@@ -62,8 +62,9 @@ struct Hit {
     part: Part,
 }
 
+const HIT_TOLERANCE: f32 = 6.0;
+
 fn hit_test(index: &NoteIndex, g: TrackGeometry, target: Target) -> Option<Hit> {
-    const TOLERANCE: f32 = 6.0;
     let (left, width) = g.note_x(target.lane);
     if target.pos.x < left || target.pos.x > left + width {
         return None;
@@ -73,8 +74,8 @@ fn hit_test(index: &NoteIndex, g: TrackGeometry, target: Target) -> Option<Hit> 
     // Fetch nearby candidates generously, then hit-test the exact drawn coordinates.
     index
         .visible(
-            g.time_at(y + TOLERANCE + 1.0),
-            g.time_at(y - TOLERANCE - 1.0),
+            g.time_at(y + HIT_TOLERANCE + 1.0),
+            g.time_at(y - HIT_TOLERANCE - 1.0),
         )
         .filter(|entry| entry.note.lane == target.lane)
         .filter_map(|entry| {
@@ -83,8 +84,8 @@ fn hit_test(index: &NoteIndex, g: TrackGeometry, target: Target) -> Option<Hit> 
             let dh = (head - y).abs();
             let dt = (tail - y).abs();
             let (distance, part) = match entry.note.kind {
-                NoteKind::Tap if dh <= TOLERANCE => (dh, Part::Body),
-                NoteKind::Hold if dh.min(dt) <= TOLERANCE => {
+                NoteKind::Tap if dh <= HIT_TOLERANCE => (dh, Part::Body),
+                NoteKind::Hold if dh.min(dt) <= HIT_TOLERANCE => {
                     if dh <= dt {
                         (dh, Part::Head)
                     } else {
@@ -104,6 +105,79 @@ fn hit_test(index: &NoteIndex, g: TrackGeometry, target: Target) -> Option<Hit> 
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, hit)| hit)
+}
+
+fn segment_intersects_rect(a: Point<f32>, b: Point<f32>, rect: Bounds<f32>) -> bool {
+    let min_x = rect.left();
+    let max_x = rect.right();
+    let min_y = rect.top();
+    let max_y = rect.bottom();
+    if max_x < min_x || max_y < min_y {
+        return false;
+    }
+    let mut t0 = 0.0_f32;
+    let mut t1 = 1.0_f32;
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    for (p, q) in [
+        (-dx, a.x - min_x),
+        (dx, max_x - a.x),
+        (-dy, a.y - min_y),
+        (dy, max_y - a.y),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return false;
+                }
+                t0 = t0.max(r);
+            } else {
+                if r < t0 {
+                    return false;
+                }
+                t1 = t1.min(r);
+            }
+        }
+    }
+    t0 <= t1
+}
+
+fn sweep_erase(
+    index: &NoteIndex,
+    g: TrackGeometry,
+    from_pos: Point<f32>,
+    to_pos: Point<f32>,
+    erased: &mut HashSet<u64>,
+) -> bool {
+    let min_y = from_pos.y.min(to_pos.y);
+    let max_y = from_pos.y.max(to_pos.y);
+    let from_time = g.time_at(max_y + HIT_TOLERANCE + 1.0);
+    let through_time = g.time_at(min_y - HIT_TOLERANCE - 1.0);
+    let mut changed = false;
+    for entry in index.visible(from_time, through_time) {
+        if erased.contains(&entry.note.id) {
+            continue;
+        }
+        let (left, width) = g.note_x(entry.note.lane);
+        if width <= 0.0 {
+            continue;
+        }
+        let top = (g.y_at(entry.end_sec) - HIT_TOLERANCE).max(g.header);
+        let bottom = (g.y_at(entry.start_sec) + HIT_TOLERANCE).min(g.height);
+        if bottom < top {
+            continue;
+        }
+        let rect = Bounds::new(point(left, top), gpui::size(width, bottom - top));
+        if segment_intersects_rect(from_pos, to_pos, rect) {
+            changed |= erased.insert(entry.note.id);
+        }
+    }
+    changed
 }
 
 fn assign_note_ids(existing: &[Note], inserted: &mut [Note]) {
@@ -174,9 +248,30 @@ impl Draft {
 }
 
 enum Action {
-    Box { add: bool },
-    Hold { start: i64 },
-    Notes { hit: Hit, originals: Vec<Note> },
+    Box {
+        add: bool,
+    },
+    Hold {
+        start: i64,
+    },
+    Notes {
+        hit: Hit,
+        originals: Vec<Note>,
+    },
+    Erase {
+        button: MouseButton,
+        erased: HashSet<u64>,
+        last_pos: Point<f32>,
+    },
+}
+
+impl Action {
+    fn button(&self) -> MouseButton {
+        match self {
+            Self::Erase { button, .. } => *button,
+            _ => MouseButton::Left,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -248,7 +343,7 @@ impl Drag {
         let copying = modifiers.alt && matches!(self.action, Action::Notes { .. });
         let mut trim = None;
         let delta = match &self.action {
-            Action::Box { .. } => return,
+            Action::Box { .. } | Action::Erase { .. } => return,
             Action::Hold { start } => Delta {
                 ticks: snapped - start,
                 lanes: 0,
@@ -339,6 +434,15 @@ pub(super) struct TrackOverlay {
     pub(super) marquee: Option<Bounds<f32>>,
     pub(super) handle: Option<(u8, f64)>,
     pub(super) replace_selection: bool,
+    pub(super) erased: HashSet<u64>,
+    pub(super) erase_hover: Option<u64>,
+}
+
+#[derive(Default)]
+pub(super) struct PreviewOverlay {
+    pub(super) ghosts: Vec<TimedNote>,
+    pub(super) invalid: bool,
+    pub(super) erased: HashSet<u64>,
 }
 
 impl Editor {
@@ -438,8 +542,62 @@ impl Editor {
         cx.notify();
     }
 
+    fn hover_draft(&self, target: Target) -> Draft {
+        let tick = snap_tick(target.raw_tick, self.snap);
+        let n = if self.tool == Tool::Tap {
+            Note::tap(0, target.lane, tick)
+        } else {
+            Note::hold(0, target.lane, tick, snap_ticks(self.snap))
+        };
+        Draft::new(&self.index, self.chart.settings.key_count, vec![n], true)
+    }
+
+    pub(super) fn preview_overlay(&self, g: TrackGeometry) -> PreviewOverlay {
+        let mut overlay = PreviewOverlay::default();
+        if self.files.busy || self.dialog.is_some() {
+            return overlay;
+        }
+        if let Some(drag) = &self.pointer.drag {
+            if let Action::Erase { erased, .. } = &drag.action {
+                overlay.erased = erased.clone();
+                return overlay;
+            }
+            if let Some(draft) = &drag.draft {
+                overlay.invalid = draft.invalid_at(self.audio.duration_sec);
+                overlay.ghosts.extend(
+                    draft
+                        .notes
+                        .iter()
+                        .filter(|n| n.note.lane < self.chart.settings.key_count)
+                        .copied(),
+                );
+            } else if let Action::Hold { start } = drag.action {
+                let head = Note::tap(0, drag.origin.lane, start);
+                let draft =
+                    Draft::new(&self.index, self.chart.settings.key_count, vec![head], true);
+                overlay.invalid = draft.invalid_at(self.audio.duration_sec);
+                overlay.ghosts = draft.notes;
+            }
+            return overlay;
+        }
+        if matches!(self.tool, Tool::Tap | Tool::Hold)
+            && let Some(target) = self.pointer.cursor.and_then(|pos| self.target(g, pos))
+        {
+            let draft = self.hover_draft(target);
+            overlay.invalid = draft.invalid_at(self.audio.duration_sec);
+            overlay.ghosts = draft.notes;
+        }
+        overlay
+    }
+
     pub(super) fn track_overlay(&self, g: TrackGeometry) -> TrackOverlay {
         let mut overlay = TrackOverlay::default();
+        if let Some(drag) = &self.pointer.drag
+            && let Action::Erase { erased, .. } = &drag.action
+        {
+            overlay.erased = erased.clone();
+            return overlay;
+        }
         let Some(target) = self.pointer.cursor.and_then(|pos| self.target(g, pos)) else {
             return overlay;
         };
@@ -470,15 +628,11 @@ impl Editor {
             return overlay;
         }
         if matches!(self.tool, Tool::Tap | Tool::Hold) {
-            let tick = snap_tick(target.raw_tick, self.snap);
-            let n = if self.tool == Tool::Tap {
-                Note::tap(0, target.lane, tick)
-            } else {
-                Note::hold(0, target.lane, tick, snap_ticks(self.snap))
-            };
-            let draft = Draft::new(&self.index, self.chart.settings.key_count, vec![n], true);
+            let draft = self.hover_draft(target);
             overlay.invalid = draft.invalid_at(self.audio.duration_sec);
             overlay.ghosts = draft.notes;
+        } else if self.tool == Tool::Eraser {
+            overlay.erase_hover = hit_test(&self.index, g, target).map(|hit| hit.note.id);
         } else if self.tool == Tool::Select
             && !self.pointer.modifiers.alt
             && let Some(hit) = hit_test(&self.index, g, target)
@@ -533,6 +687,15 @@ impl Editor {
     pub(super) fn delete_selected(&mut self, cx: &mut Context<Self>) {
         let mut chart = (*self.chart).clone();
         chart.notes.retain(|n| !self.selected.contains(&n.id));
+        self.commit_chart(chart, cx);
+    }
+
+    fn commit_erased(&mut self, erased: HashSet<u64>, cx: &mut Context<Self>) {
+        if erased.is_empty() {
+            return;
+        }
+        let mut chart = (*self.chart).clone();
+        chart.notes.retain(|n| !erased.contains(&n.id));
         self.commit_chart(chart, cx);
     }
 
@@ -604,11 +767,18 @@ impl Editor {
         cx.stop_propagation();
         match (e.button, self.tool) {
             (MouseButton::Right, _) | (_, Tool::Eraser) => {
+                let mut erased = HashSet::new();
                 if let Some(hit) = hit_test(&self.index, g, target) {
-                    let mut chart = (*self.chart).clone();
-                    chart.notes.retain(|n| n.id != hit.note.id);
-                    self.commit_chart(chart, cx);
+                    erased.insert(hit.note.id);
                 }
+                self.pointer.drag = Some(Drag::new(
+                    target,
+                    Action::Erase {
+                        button: e.button,
+                        erased,
+                        last_pos: target.pos,
+                    },
+                ));
             }
             (_, Tool::Tap) => self.insert_notes(
                 vec![Note::tap(
@@ -676,25 +846,45 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = self.target(self.track_geometry(), e.position);
+        let g = self.track_geometry();
+        let target = self.target(g, e.position);
         let cursor = target.map(|_| e.position);
         let previous = self.pointer.cursor;
         self.pointer.cursor = cursor;
         let changed_modifiers = self.pointer.modifiers != e.modifiers;
         self.pointer.modifiers = e.modifiers;
         let had_drag = self.pointer.drag.is_some();
-        if !e.dragging() {
-            self.pointer.drag = None;
-        } else if let (Some(drag), Some(target)) = (&mut self.pointer.drag, target) {
-            drag.update(
-                target,
-                &self.index,
-                self.chart.settings.key_count,
-                self.snap,
-                e.modifiers,
-            );
+        let drag_matches = self
+            .pointer
+            .drag
+            .as_ref()
+            .is_some_and(|drag| e.pressed_button == Some(drag.action.button()));
+        let mut erased_changed = false;
+        if !drag_matches {
+            if let Some(drag) = self.pointer.drag.take()
+                && let Action::Erase { erased, .. } = drag.action
+            {
+                self.commit_erased(erased, cx);
+            }
+        } else if let Some(drag) = &mut self.pointer.drag {
+            if let Action::Erase {
+                erased, last_pos, ..
+            } = &mut drag.action
+            {
+                let local = (e.position - self.track_bounds.get().origin).map(f32::from);
+                erased_changed = sweep_erase(&self.index, g, *last_pos, local, erased);
+                *last_pos = local;
+            } else if let Some(target) = target {
+                drag.update(
+                    target,
+                    &self.index,
+                    self.chart.settings.key_count,
+                    self.snap,
+                    e.modifiers,
+                );
+            }
         }
-        if previous != cursor || had_drag || changed_modifiers {
+        if previous != cursor || had_drag || changed_modifiers || erased_changed {
             cx.notify();
         }
     }
@@ -705,7 +895,15 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if e.button != MouseButton::Left {
+        if !matches!(e.button, MouseButton::Left | MouseButton::Right) {
+            return;
+        }
+        if self
+            .pointer
+            .drag
+            .as_ref()
+            .is_none_or(|drag| drag.action.button() != e.button)
+        {
             return;
         }
         let g = self.track_geometry();
@@ -716,6 +914,19 @@ impl Editor {
         self.pointer.modifiers = e.modifiers;
         self.pointer.cursor = target.map(|_| e.position);
         cx.notify();
+        if let Action::Erase {
+            mut erased,
+            last_pos,
+            ..
+        } = drag.action
+        {
+            let local = (e.position - self.track_bounds.get().origin).map(f32::from);
+            if (local.x - last_pos.x).hypot(local.y - last_pos.y) > 0.0 {
+                sweep_erase(&self.index, g, last_pos, local, &mut erased);
+            }
+            self.commit_erased(erased, cx);
+            return;
+        }
         let Some(target) = target else { return };
         drag.update(
             target,
@@ -778,7 +989,7 @@ impl Editor {
             self.pps = (self.pps * (dy / 240.0).exp2()).clamp(80.0, 1200.0);
         } else {
             self.engine
-                .seek(self.engine.time() + f64::from(dy) / f64::from(self.pps));
+                .scrub_to(self.engine.time() + f64::from(dy) / f64::from(self.pps));
         }
         self.pointer.cursor = Some(e.position);
         cx.notify();
