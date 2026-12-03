@@ -1,6 +1,6 @@
 [package]
 name = "arcade-music-editor"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 authors = ["faithleysath <faithleysath@gmail.com>"]
 description = "A native GPU-accelerated rhythm game chart editor for 6-key hexagonal and 8-key circular radial arcade layouts."

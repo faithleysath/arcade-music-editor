@@ -1772,7 +1772,7 @@ impl Editor {
                 cx.notify();
             }
             Action::ChooseAndStart => self.choose_export_output(true, window, cx),
-            Action::StartWithPath(path) => self.start_video_export(path, window, cx),
+            Action::StartWithPath(path) => self.start_video_export(path, cx),
             Action::None => {}
         }
     }
@@ -1807,6 +1807,7 @@ impl Editor {
                 .output_path
                 .as_deref()
                 .and_then(Path::parent)
+                .filter(|p| !p.as_os_str().is_empty())
                 .map(Path::to_owned)
                 .or_else(|| self.files.project_dir().map(Path::to_owned));
             (format, suggested, dir)
@@ -1859,7 +1860,7 @@ impl Editor {
                 }),
             };
 
-            let _ = view.update_in(cx, |editor, window, cx| {
+            let _ = view.update(cx, |editor, cx| {
                 if let Some(tool) = editor.export_tool() {
                     tool.picking_file = false;
                     if let Some(path) = chosen.clone() {
@@ -1867,7 +1868,7 @@ impl Editor {
                     }
                 }
                 if start_immediately && let Some(path) = chosen {
-                    editor.start_video_export(path, window, cx);
+                    editor.start_video_export(path, cx);
                 } else {
                     cx.notify();
                 }
@@ -1922,12 +1923,7 @@ impl Editor {
         .detach();
     }
 
-    fn start_video_export(
-        &mut self,
-        output_path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_video_export(&mut self, output_path: PathBuf, cx: &mut Context<Self>) {
         let duration = self.audio.duration_sec;
         let chart = (*self.chart).clone();
         let audio = Arc::clone(&self.audio);
@@ -1972,7 +1968,10 @@ impl Editor {
                 timeline,
             };
         }
-        window.request_animation_frame();
+        // `cx.notify()` schedules `Editor::render`, where `poll_dialog_runtime` safely calls
+        // `window.request_animation_frame()` while the view is actively rendering. Calling
+        // `window.request_animation_frame()` directly from a click or async callback panics in
+        // GPUI because `Window::current_view()` requires an active render/prepaint/paint frame.
         cx.notify();
 
         let worker_progress = Arc::clone(&progress);
@@ -2255,4 +2254,204 @@ fn parse_time_input(raw: &str) -> Option<f64> {
     }
     let val: f64 = s.parse().ok()?;
     (val.is_finite() && val >= 0.0).then_some(val)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        audio::Engine,
+        ui::{app_view::Command, register_keys},
+    };
+    use gpui::{TestAppContext, VisualTestContext};
+    use std::time::{Duration, Instant};
+    use tempfile::tempdir;
+
+    fn open_export_dialog(
+        cx: &mut TestAppContext,
+    ) -> (gpui::Entity<Editor>, &mut VisualTestContext) {
+        cx.update(register_keys);
+        let (project, pcm) = Editor::demo_song().unwrap();
+        let engine = Engine::without_device(pcm.clone(), &project.chart);
+        let (view, cx) =
+            cx.add_window_view(|w, cx| Editor::with_engine(project, pcm, engine, w, cx));
+        cx.simulate_resize(size(px(1320.), px(760.)));
+        cx.run_until_parked();
+        cx.dispatch_action(Command::ExportVideo);
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    fn wait_for_export_done(view: &gpui::Entity<Editor>, cx: &mut VisualTestContext) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.update(|window, app| {
+                window.refresh();
+                window.draw(app).clear();
+            });
+            let done = view.read_with(cx, |editor, _| {
+                matches!(
+                    editor.dialog,
+                    Some(Dialog {
+                        form: Form::Export(ref tool),
+                        ..
+                    }) if matches!(tool.run, ExportRun::Done(_))
+                )
+            });
+            if done {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for video export to finish"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[gpui::test]
+    fn starting_export_from_dialog_click_completes_without_panicking(cx: &mut TestAppContext) {
+        let (view, cx) = open_export_dialog(cx);
+        let dir = tempdir().unwrap();
+        let out_dir = dir.path().join("frames_click");
+
+        cx.update(|_, app| {
+            view.update(app, |editor, cx| {
+                let tool = editor.export_tool().unwrap();
+                tool.config.format = ExportFormat::PngSequenceWav;
+                tool.config.width = 320;
+                tool.config.height = 240;
+                tool.config.fps = 24;
+                tool.config.lead_in = false;
+                tool.config.tail_sec = 0.0;
+                tool.range_mode = RangeMode::Custom;
+                tool.custom_start
+                    .update(cx, |f, cx| f.set_value("0.000", cx));
+                tool.custom_end.update(cx, |f, cx| f.set_value("0.250", cx));
+                tool.output_path = Some(out_dir.clone());
+                cx.notify();
+            });
+        });
+        cx.refresh().unwrap();
+
+        let apply_bounds = cx
+            .debug_bounds("dialog-apply")
+            .expect("apply button is visible");
+        cx.simulate_click(apply_bounds.center(), Modifiers::none());
+
+        wait_for_export_done(&view, cx);
+
+        view.read_with(cx, |editor, _| {
+            let Some(Dialog {
+                form: Form::Export(tool),
+                ..
+            }) = &editor.dialog
+            else {
+                panic!("export dialog closed unexpectedly");
+            };
+            let ExportRun::Done(ExportOutcome::Completed(summary)) = &tool.run else {
+                panic!("expected completed export outcome");
+            };
+            assert_eq!(summary.output_path, out_dir);
+            assert!(summary.total_frames >= 6);
+        });
+        assert!(out_dir.join("audio_mix.wav").is_file());
+        assert!(out_dir.join("frame_000001.png").is_file());
+    }
+
+    #[gpui::test]
+    fn starting_export_after_async_file_pick_completes_without_panicking(cx: &mut TestAppContext) {
+        let (view, cx) = open_export_dialog(cx);
+        let dir = tempdir().unwrap();
+        let out_dir = dir.path().join("frames_async");
+        let async_out = out_dir.clone();
+
+        cx.update(|window, app| {
+            view.update(app, |editor, cx| {
+                let tool = editor.export_tool().unwrap();
+                tool.config.format = ExportFormat::PngSequenceWav;
+                tool.config.width = 320;
+                tool.config.height = 240;
+                tool.config.fps = 24;
+                tool.config.lead_in = false;
+                tool.config.tail_sec = 0.0;
+                tool.range_mode = RangeMode::Custom;
+                tool.custom_start
+                    .update(cx, |f, cx| f.set_value("0.000", cx));
+                tool.custom_end.update(cx, |f, cx| f.set_value("0.250", cx));
+                tool.picking_file = true;
+                cx.spawn_in(window, async move |view, cx| {
+                    let _ = view.update(cx, |editor, cx| {
+                        if let Some(tool) = editor.export_tool() {
+                            tool.picking_file = false;
+                            tool.output_path = Some(async_out.clone());
+                        }
+                        editor.start_video_export(async_out, cx);
+                    });
+                })
+                .detach();
+            });
+        });
+        cx.run_until_parked();
+
+        wait_for_export_done(&view, cx);
+
+        assert!(out_dir.join("audio_mix.wav").is_file());
+        assert!(out_dir.join("frame_000001.png").is_file());
+    }
+
+    #[gpui::test]
+    fn starting_mp4_export_from_dialog_completes_when_ffmpeg_is_installed(cx: &mut TestAppContext) {
+        let Some(ffmpeg) = detect_ffmpeg(None) else {
+            return;
+        };
+        let (view, cx) = open_export_dialog(cx);
+        let dir = tempdir().unwrap();
+        let out_mp4 = dir.path().join("dialog_confirm.mp4");
+
+        cx.update(|_, app| {
+            view.update(app, |editor, cx| {
+                let tool = editor.export_tool().unwrap();
+                tool.config.format = ExportFormat::Mp4H264;
+                tool.config.ffmpeg_path = Some(ffmpeg.path.clone());
+                tool.ffmpeg = FfmpegProbe::Found(ffmpeg);
+                tool.config.width = 640;
+                tool.config.height = 360;
+                tool.config.fps = 30;
+                tool.config.lead_in = false;
+                tool.config.tail_sec = 0.0;
+                tool.range_mode = RangeMode::Custom;
+                tool.custom_start
+                    .update(cx, |f, cx| f.set_value("0.000", cx));
+                tool.custom_end.update(cx, |f, cx| f.set_value("0.300", cx));
+                tool.output_path = Some(out_mp4.clone());
+                cx.notify();
+            });
+        });
+        cx.refresh().unwrap();
+
+        let apply_bounds = cx
+            .debug_bounds("dialog-apply")
+            .expect("apply button is visible");
+        cx.simulate_click(apply_bounds.center(), Modifiers::none());
+
+        wait_for_export_done(&view, cx);
+
+        view.read_with(cx, |editor, _| {
+            let Some(Dialog {
+                form: Form::Export(tool),
+                ..
+            }) = &editor.dialog
+            else {
+                panic!("export dialog closed unexpectedly");
+            };
+            let ExportRun::Done(ExportOutcome::Completed(summary)) = &tool.run else {
+                panic!("expected completed MP4 export outcome");
+            };
+            assert_eq!(summary.output_path, out_mp4);
+            assert!(summary.output_bytes > 1024);
+        });
+        let bytes = std::fs::read(&out_mp4).unwrap();
+        assert_eq!(&bytes[4..8], b"ftyp");
+    }
 }

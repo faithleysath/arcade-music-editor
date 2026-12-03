@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-03
+
+### Fixed
+
+- **Video Export Startup Crash**:
+  - Removed the illegal `window.request_animation_frame()` call inside `start_video_export` that panicked in GPUI (`Window::current_view()` outside render/prepaint/paint) immediately after picking an output file or clicking **开始导出**; `cx.notify()` now hands off animation-frame polling cleanly to `poll_dialog_runtime` during `Editor::render`.
+  - Filtered empty parent paths before passing an initial directory to the native save dialog in `choose_export_output`.
+  - Guarded the offline `export_video` worker with `catch_unwind` so unexpected worker panics surface as an error state instead of leaving the export modal stuck.
+  - Added GPUI regression tests covering click-triggered export, post-async-file-picker export, and FFmpeg MP4 export through the export dialog.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added
@@ -58,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Built-in practice chart (`折射练习`) synthesized on startup for immediate exploration.
 - **Modular library crate** with `desktop`, `audio`, and `--no-default-features` (pure chart model + archive) Cargo feature tiers.
 
-[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.3.1
 [0.3.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.3.0
 [0.2.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.1.0

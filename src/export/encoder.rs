@@ -383,14 +383,29 @@ pub fn export_video(
     output_path: PathBuf,
     progress: Arc<ExportProgress>,
 ) -> ExportOutcome {
-    let result = export_video_inner(chart, audio, config, output_path, &progress);
-    let outcome = match result {
-        Ok(summary) => ExportOutcome::Completed(summary),
-        Err(_) if progress.is_cancelled() => ExportOutcome::Cancelled,
-        Err(err) => ExportOutcome::Failed(format!("{err:#}")),
+    let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        export_video_inner(chart, audio, config, output_path, &progress)
+    })) {
+        Ok(Ok(summary)) => ExportOutcome::Completed(summary),
+        Ok(Err(_)) if progress.is_cancelled() => ExportOutcome::Cancelled,
+        Ok(Err(err)) => ExportOutcome::Failed(format!("{err:#}")),
+        Err(payload) => ExportOutcome::Failed(format!(
+            "视频导出线程异常终止：{}",
+            panic_payload_message(payload.as_ref())
+        )),
     };
     progress.finish(outcome.clone());
     outcome
+}
+
+fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        (*msg).to_owned()
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
+        msg.clone()
+    } else {
+        "未知内部错误".to_owned()
+    }
 }
 
 fn export_video_inner(
