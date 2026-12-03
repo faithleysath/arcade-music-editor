@@ -67,7 +67,7 @@ Requires **Rust 1.85+** (Rust 2024 edition). On Linux, install ALSA, GTK3, Vulka
 ```bash
 git clone https://github.com/faithleysath/arcade-music-editor.git
 cd arcade-music-editor
-cargo run --release
+cargo run --release --locked
 ```
 
 You can also open an existing `.arcproj` file directly from the command line:

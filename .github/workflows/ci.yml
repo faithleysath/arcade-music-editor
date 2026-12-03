@@ -29,23 +29,31 @@ jobs:
 
   core-and-audio:
     name: Core & Audio (Headless)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install ALSA dev headers
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang libclang-dev \
+            libasound2-dev libfontconfig1-dev libgtk-3-dev \
+            libwayland-dev libvulkan-dev \
+            libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libssl-dev
       - name: Test pure core (--no-default-features)
         run: |
-          cargo clippy --no-default-features --all-targets -- -D warnings
-          cargo test --no-default-features
+          cargo clippy --locked --no-default-features --all-targets -- -D warnings
+          cargo test --locked --no-default-features
       - name: Test headless audio (--features audio)
         run: |
-          cargo clippy --no-default-features --features audio --all-targets -- -D warnings
-          cargo test --no-default-features --features audio
+          cargo clippy --locked --no-default-features --features audio --all-targets -- -D warnings
+          cargo test --locked --no-default-features --features audio
 
   desktop:
     name: Desktop (${{ matrix.name }})
@@ -54,7 +62,7 @@ jobs:
       matrix:
         include:
           - name: macOS arm64
-            os: macos-14
+            os: macos-15
           - name: Linux x86_64
             os: ubuntu-24.04
           - name: Windows x86_64
@@ -78,6 +86,6 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libssl-dev
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
-        run: cargo test --no-fail-fast
+        run: cargo test --locked --no-fail-fast

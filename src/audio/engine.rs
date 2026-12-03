@@ -404,9 +404,18 @@ impl Engine {
 }
 
 fn set_switch(switch: &AtomicU64, enabled: bool) {
-    let _ = switch.fetch_update(Ordering::Release, Ordering::Relaxed, |state| {
-        (state & 1 != u64::from(enabled)).then(|| state.wrapping_add(1))
-    });
+    let mut state = switch.load(Ordering::Relaxed);
+    while state & 1 != u64::from(enabled) {
+        match switch.compare_exchange_weak(
+            state,
+            state.wrapping_add(1),
+            Ordering::Release,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(current) => state = current,
+        }
+    }
 }
 
 fn open_stream(

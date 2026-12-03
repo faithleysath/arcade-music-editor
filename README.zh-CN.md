@@ -67,7 +67,7 @@
 ```bash
 git clone https://github.com/faithleysath/arcade-music-editor.git
 cd arcade-music-editor
-cargo run --release
+cargo run --release --locked
 ```
 
 也支持直接通过命令行打开指定 `.arcproj` 工程：
