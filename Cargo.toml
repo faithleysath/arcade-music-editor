@@ -1,0 +1,49 @@
+[package]
+name = "arcade-music-editor"
+version = "0.1.0"
+edition = "2024"
+authors = ["faithleysath <faithleysath@gmail.com>"]
+description = "A native GPU-accelerated rhythm game chart editor for 6-key hexagonal and 8-key circular radial arcade layouts."
+license = "MIT"
+readme = "README.md"
+homepage = "https://faithleysath.github.io/arcade-music-editor/"
+repository = "https://github.com/faithleysath/arcade-music-editor"
+documentation = "https://github.com/faithleysath/arcade-music-editor#readme"
+keywords = ["rhythm-game", "chart-editor", "gpui", "audio", "arcade"]
+categories = ["multimedia::audio", "games", "gui"]
+exclude = [".archify/", ".github/", "site/", "docs/assets/"]
+
+[[bin]]
+name = "arcade-music-editor"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+audio = ["dep:cpal", "dep:symphonia", "dep:arc-swap", "dep:crossbeam-queue"]
+desktop = ["audio", "dep:gpui", "dep:rfd", "dep:unicode-segmentation"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tempfile = "3"
+unicode-segmentation = { version = "1.13", optional = true }
+cpal = { version = "0.18.2", optional = true }
+crossbeam-queue = { version = "0.3", optional = true }
+arc-swap = { version = "1", optional = true }
+symphonia = { version = "0.6.1", optional = true, features = ["mp3", "ogg", "vorbis", "flac", "wav", "pcm", "isomp4", "aac"] }
+gpui = { version = "=0.2.2", features = ["runtime_shaders"], optional = true }
+rfd = { version = "0.18", optional = true }
+
+[dev-dependencies]
+gpui = { version = "=0.2.2", features = ["runtime_shaders", "test-support"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

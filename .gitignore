@@ -1,0 +1,9 @@
+/target/
+/.archify/
+*.arcproj.tmp
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.env
+.env.*
