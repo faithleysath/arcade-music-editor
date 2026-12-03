@@ -587,22 +587,22 @@
             Arcade Music Editor is a GPU-accelerated desktop chart editor built in Rust with GPUI for 8-key circular and 6-key hexagonal arcade rhythm games—combining a Premiere-style lane timeline, lock-free real-time audio, and self-contained .arcproj archives.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href="https://github.com/faithleysath/arcade-music-editor/releases/latest" data-i18n="cta_download">Download v0.1.0</a>
+            <a class="btn btn-primary" href="https://github.com/faithleysath/arcade-music-editor/releases/latest" data-i18n="cta_download">Download v0.2.0</a>
             <a class="btn" href="https://github.com/faithleysath/arcade-music-editor" data-i18n="cta_github">View on GitHub</a>
             <a class="btn" href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/guide.md" data-i18n="cta_guide">Charting Guide</a>
           </div>
           <dl class="hero-specs">
             <div class="spec-item">
               <dt data-i18n="spec_bin_k">Release binary</dt>
-              <dd>6.8 MB · Rust + GPUI</dd>
+              <dd>8.9 MB · Rust + GPUI</dd>
             </div>
             <div class="spec-item">
-              <dt data-i18n="spec_grid_k">Timing grid</dt>
-              <dd>1920 TPQ · 1/4–1/64</dd>
+              <dt data-i18n="spec_grid_k">Video export</dt>
+              <dd>1080p/2K 60fps · MP4</dd>
             </div>
             <div class="spec-item">
               <dt data-i18n="spec_test_k">Test suite</dt>
-              <dd data-i18n="spec_test_v">100 automated checks</dd>
+              <dd data-i18n="spec_test_v">112 automated checks</dd>
             </div>
           </dl>
         </div>
@@ -635,6 +635,7 @@
 
         <div class="tabs-bar" role="tablist" aria-label="Editor screenshots">
           <button type="button" role="tab" id="tab-8k" aria-selected="true" tabindex="0" data-i18n="tab_8k">8-Key Circular</button>
+          <button type="button" role="tab" id="tab-export" aria-selected="false" tabindex="-1" data-i18n="tab_export">Export Video</button>
           <button type="button" role="tab" id="tab-6k" aria-selected="false" tabindex="-1" data-i18n="tab_6k">6-Key Hexagonal</button>
           <button type="button" role="tab" id="tab-bpm" aria-selected="false" tabindex="-1" data-i18n="tab_bpm">Measure BPM</button>
         </div>
@@ -651,6 +652,22 @@
               />
               <p class="panel-note" data-i18n="cap_8k">
                 Resizable split workspace: mip-pyramid stereo waveform and 1/16 beat grid on the left, live 8-key circular playfield with golden chord highlight and hold rail on the right.
+              </p>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-export" aria-labelledby="tab-export" hidden="until-found">
+            <div class="panel-frame">
+              <img
+                src="assets/screenshot-export-video.png"
+                alt="Premiere Pro-style Chart Confirmation Video Export dialog with live Program Monitor, In/Out markers, presets, and audio mix settings"
+                width="2840"
+                height="1640"
+                fetchpriority="low"
+                loading="lazy"
+              />
+              <p class="panel-note" data-i18n="cap_export">
+                Premiere-style export studio: live aspect-ratio Program Monitor with In/Out scrubbing, 1080p/2K/1:1/9:16 presets, MP4/MOV/WebM or zero-FFmpeg PNG+WAV output, broadcast HUD overlay, and 48 kHz music + hitsound mix.
               </p>
             </div>
           </div>
@@ -711,8 +728,8 @@
             <p data-i18n="f3_d">Edit multi-section tempo changes and arbitrary meters (2/4, 3/4, 4/4, 6/8, 12/8) with binary-search TempoMap lookups, global millisecond offset, and automatic EOF boundary repair when tempo edits push notes past track end.</p>
           </article>
           <article class="ledger-row">
-            <h3><span class="dot" style="background: var(--sky)"></span><span data-i18n="f4_t">Atomic .arcproj archives &amp; Rust crate</span></h3>
-            <p data-i18n="f4_d">Each .arcproj bundles strictly validated chart.json alongside the untouched source audio file, written via temp file + fsync + atomic rename. Reuse the core model/project crate headlessly with default-features = false.</p>
+            <h3><span class="dot" style="background: var(--sky)"></span><span data-i18n="f4_t">Premiere-style confirmation video export</span></h3>
+            <p data-i18n="f4_d">Render 60/120 fps MP4 (H.264/AAC), MOV (ProRes), WebM (VP9), or zero-FFmpeg PNG+WAV packages with a live Program Monitor, I/O range trimming, optional broadcast HUD (title, live combo, BPM), and 48 kHz hitsound mixing powered by tiny-skia + rayon.</p>
           </article>
         </div>
       </div>
@@ -736,6 +753,7 @@
               <tr><td data-i18n="k_dup">Duplicate / Lock axis while dragging</td><td><kbd>⌥/Alt</kbd> / <kbd>Shift</kbd> + Drag</td></tr>
               <tr><td data-i18n="k_nudge">Nudge selection (time / lane)</td><td><kbd>⌥/Alt</kbd> + <kbd>↑ ↓ ← →</kbd></td></tr>
               <tr><td data-i18n="k_clip">Cut / Copy / Paste to playhead</td><td><kbd>⌘/Ctrl</kbd> + <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></td></tr>
+              <tr><td data-i18n="k_export">Export chart confirmation video</td><td><kbd>⌘/Ctrl</kbd> + <kbd>E</kbd></td></tr>
               <tr><td data-i18n="k_zoom">Zoom timeline around judge line</td><td><kbd>⌘/Ctrl</kbd> + Wheel</td></tr>
             </tbody>
           </table>
@@ -754,6 +772,7 @@ cargo run --release --locked</code></pre>
           <ul class="tiers">
             <li><code>cargo test --no-default-features</code> — <span data-i18n="tier1">Pure chart model &amp; .arcproj ZIP archive</span></li>
             <li><code>cargo test --no-default-features --features audio</code> — <span data-i18n="tier2">Headless Symphonia decoder, waveform &amp; BPM analyzer</span></li>
+            <li><code>cargo test --no-default-features --features export</code> — <span data-i18n="tier_export">Headless tiny-skia frame renderer, offline mixer &amp; video encoder</span></li>
             <li><code>cargo test</code> — <span data-i18n="tier3">Full GPUI desktop app &amp; visual interaction tests</span></li>
           </ul>
         </div>
@@ -785,22 +804,24 @@ cargo run --release --locked</code></pre>
           nav_spec: ".arcproj 规范",
           hero_title: "60 帧原生径向街机写谱。",
           hero_lead: "Arcade Music Editor 是使用 Rust 与 GPUI 打造的 GPU 加速桌面谱面编辑器，原生支持 8 键圆形与 6 键六边形街机布局——融合类 Premiere 时间线、无锁采样级音频引擎与防损坏 .arcproj 工程包。",
-          cta_download: "下载 v0.1.0",
+          cta_download: "下载 v0.2.0",
           cta_github: "访问 GitHub",
           cta_guide: "写谱入门指南",
           spec_bin_k: "发布体积",
-          spec_grid_k: "时间网格",
+          spec_grid_k: "视频导出",
           spec_test_k: "自动化测试",
-          spec_test_v: "100 项全链路校验",
+          spec_test_v: "112 项全链路校验",
           btn_pause: "暂停",
           btn_play: "播放",
           stage_caption: "浏览器端实时复现编辑器内置的 RadialTiming 生长、飞行、同押弧与击打余晖公式。",
           preview_h2: "桌面编辑器实机界面",
           preview_p: "全部截图直接采集自编译后的原生 macOS 桌面程序与内置合成练习曲（折射练习）。",
           tab_8k: "8 键圆形模式",
+          tab_export: "导出确认视频",
           tab_6k: "6 键六边形模式",
           tab_bpm: "测量 BPM 工具",
           cap_8k: "可自由拖拽分屏工作区：左侧立体声波形金字塔与 1/16 吸附网格，右侧实时 8 键圆盘预览与金色同押引导弧。",
+          cap_export: "类 Premiere 谱面确认视频导出台：实时纵横比预览监视器与入/出点裁剪，支持 1080p/2K/1:1/9:16 预设、MP4/MOV/WebM 或无 FFmpeg PNG+WAV 输出、可选谱面信息 HUD 与 48 kHz 音乐+打击音精准混音。",
           cap_6k: "6 键六边形模式将判定点置于正六边形平边中点，单点呈电光青、同押呈琥珀色；从 8K 切换时提示确认并支持撤销。",
           cap_bpm: "将中位数抗漏拍的空格敲拍与后台起音相关自动分析结合，可逐段试听候选 BPM 并一次性原子写入工程。",
           arch_h2: "像实时音频乐器一样严谨构建",
@@ -811,8 +832,8 @@ cargo run --release --locked</code></pre>
           f2_d: "Symphonia 原生解码 WAV、MP3、FLAC、OGG 与 M4A/AAC 并构建峰值金字塔；ArcSwap 无锁热更新谱面调度，驱动打击音、节拍器、0.25×–1.0× 慢放与 A–B 区间循环。",
           f3_t: "多段变速、拍号与曲尾校验",
           f3_d: "通过二分查找 TempoMap 支持任意 BPM 变速与 2/4、3/4、4/4、6/8 等拍号事件、毫秒级全局偏移，并在音符越出音频时长时提供一键定位修正。",
-          f4_t: "原子 .arcproj 工程包与模块化库",
-          f4_d: "单文件 ZIP 打包严格校验的 chart.json 与原始音频，采用临时文件 + fsync + 原子替换写入；可通过 default-features = false 无头复用数据模型与工程读写。",
+          f4_t: "类 Premiere 谱面确认视频导出",
+          f4_d: "基于 tiny-skia + rayon 多核并行渲染，支持实时预览监视器与 I/O 入出点裁剪、MP4 (H.264/AAC) / MOV (ProRes) / WebM (VP9) / 无 FFmpeg PNG+WAV 输出、可选谱面信息 HUD 与 48 kHz 打击音离线精准混音。",
           keys_h2: "高频快捷键",
           th_action: "操作",
           th_shortcut: "快捷键 / 手势",
@@ -822,6 +843,7 @@ cargo run --release --locked</code></pre>
           k_dup: "拖动复制 / 拖动锁定时间或轨道轴",
           k_nudge: "微调选中音符（时间 / 轨道）",
           k_clip: "剪切 / 复制 / 粘贴到播放头",
+          k_export: "导出谱面确认视频",
           k_zoom: "围绕判定线缩放时间线",
           inst_h3: "30 秒上手体验",
           inst_p: "前往 GitHub Releases 直接下载 macOS / Linux / Windows 预编译包，或使用 Rust 1.85+（2024 Edition）源码编译：",
@@ -829,6 +851,7 @@ cargo run --release --locked</code></pre>
           cta_shortcuts: "查看全部快捷键",
           tier1: "纯数据模型与 .arcproj ZIP 工程读写（零图形依赖）",
           tier2: "无头多格式音频解码、波形金字塔与 BPM 分析",
+          tier_export: "无头 tiny-skia 视频帧渲染、48 kHz 混音与视频编码",
           tier3: "完整 GPUI 桌面端与界面交互测试"
         }
       };

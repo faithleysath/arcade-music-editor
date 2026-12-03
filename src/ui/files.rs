@@ -56,6 +56,13 @@ impl FileState {
         self.saved_chart = Some(written);
         self.update_dirty(current);
     }
+
+    pub(super) fn project_dir(&self) -> Option<&Path> {
+        self.path
+            .as_deref()
+            .and_then(Path::parent)
+            .filter(|p| !p.as_os_str().is_empty())
+    }
 }
 
 pub fn load_project(path: &Path) -> Result<(Project, Arc<AudioData>)> {

@@ -106,7 +106,7 @@ fn divider() -> Div {
     div()
         .w(px(1.0))
         .h(px(16.0))
-        .mx(px(3.0))
+        .mx(px(2.0))
         .flex_none()
         .bg(rgb(DIVIDER))
 }
@@ -143,8 +143,8 @@ pub(super) fn action_button(
         .items_center()
         .justify_center()
         .h(px(26.0))
-        .min_w(px(26.0))
-        .px(px(5.0))
+        .min_w(px(24.0))
+        .px(px(4.5))
         .rounded(px(4.0))
         .border_1()
         .border_color(rgb(if active { 0x42738A } else { 0x364052 }))
@@ -190,6 +190,7 @@ pub(super) fn toolbar(view: &Editor, cx: &Context<Editor>) -> impl IntoElement {
             Command::Save,
         ),
         ("save-as", "另存为", Command::SaveAs),
+        ("export-video", "导出视频", Command::ExportVideo),
     ]
     .map(|(id, label, cmd)| action_button(id, label, false, cmd, cx));
     let tools = [
@@ -243,7 +244,7 @@ pub(super) fn toolbar(view: &Editor, cx: &Context<Editor>) -> impl IntoElement {
         ));
     ScrollableBar::new(
         "toolbar-scroll",
-        bar("toolbar", 44.0).gap(px(3.0)).border_b_1(),
+        bar("toolbar", 44.0).px(px(8.0)).gap(px(2.5)).border_b_1(),
     )
     .controls(files)
     .child(divider())
@@ -548,6 +549,7 @@ mod tests {
             "open",
             "save",
             "save-as",
+            "export-video",
             "tool-select",
             "tool-tap",
             "tool-hold",
@@ -577,6 +579,7 @@ mod tests {
             ("open", Command::Open),
             ("save", Command::Save),
             ("save-as", Command::SaveAs),
+            ("export-video", Command::ExportVideo),
             ("quick", Command::Quick),
             ("timing", Command::Timing),
             ("metadata", Command::Metadata),

@@ -1,6 +1,6 @@
 [package]
 name = "arcade-music-editor"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["faithleysath <faithleysath@gmail.com>"]
 description = "A native GPU-accelerated rhythm game chart editor for 6-key hexagonal and 8-key circular radial arcade layouts."
@@ -21,7 +21,8 @@ required-features = ["desktop"]
 [features]
 default = ["desktop"]
 audio = ["dep:cpal", "dep:symphonia", "dep:arc-swap", "dep:crossbeam-queue"]
-desktop = ["audio", "dep:gpui", "dep:rfd", "dep:unicode-segmentation"]
+export = ["audio", "dep:tiny-skia", "dep:cosmic-text", "dep:rayon"]
+desktop = ["audio", "export", "dep:gpui", "dep:rfd", "dep:unicode-segmentation"]
 
 [dependencies]
 anyhow = "1"
@@ -34,6 +35,9 @@ cpal = { version = "0.18.2", optional = true }
 crossbeam-queue = { version = "0.3", optional = true }
 arc-swap = { version = "1", optional = true }
 symphonia = { version = "0.6.1", optional = true, features = ["mp3", "ogg", "vorbis", "flac", "wav", "pcm", "isomp4", "aac"] }
+tiny-skia = { version = "0.11.4", optional = true }
+cosmic-text = { version = "0.14.2", optional = true }
+rayon = { version = "1.12.0", optional = true }
 gpui = { version = "=0.2.2", features = ["runtime_shaders"], optional = true }
 rfd = { version = "0.18", optional = true }
 

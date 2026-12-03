@@ -137,6 +137,22 @@ impl Field {
         &self.text
     }
 
+    pub(super) fn set_value(&mut self, value: impl Into<String>, cx: &mut Context<Self>) {
+        let value = value.into();
+        let text = match single_line(&value) {
+            Cow::Borrowed(_) => value,
+            Cow::Owned(clean) => clean,
+        };
+        let end = text.len();
+        self.text = text;
+        self.anchor = end;
+        self.caret = end;
+        self.marked = None;
+        self.dragging = false;
+        self.scroll = px(0.0);
+        cx.notify();
+    }
+
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }

@@ -1,4 +1,6 @@
+mod export;
 mod tempo;
+use export::ExportTool;
 use tempo::TempoTool;
 
 use super::{
@@ -33,6 +35,7 @@ pub(super) struct Dialog {
 }
 
 enum Form {
+    Export(Box<ExportTool>),
     Tempo(Box<TempoTool>),
     RepairEnd {
         entry: crate::model::TimedNote,
@@ -292,6 +295,7 @@ impl<const N: usize> EventTable<N> {
 impl Form {
     fn initial_focus(&self, cx: &App) -> FocusHandle {
         match self {
+            Self::Export(tool) => tool.primary_focus.clone(),
             Self::Tempo(tool) => tool.tap_button.clone(),
             Self::RepairEnd { start, .. } => start.focus_handle(cx),
             Self::Quick { bpm, .. } => bpm.focus_handle(cx),
@@ -301,7 +305,15 @@ impl Form {
     }
 
     fn can_apply(&self) -> bool {
-        !matches!(self, Self::Tempo(tool) if tool.selected().is_none() && tool.staged_count() == 0)
+        match self {
+            Self::Export(tool) => {
+                tool.is_rendering()
+                    || tool.can_start()
+                    || matches!(tool.primary_button_label().as_str(), "完成" | "返回设置")
+            }
+            Self::Tempo(tool) => tool.selected().is_some() || tool.staged_count() > 0,
+            _ => true,
+        }
     }
 
     fn apply_to(
@@ -311,6 +323,7 @@ impl Form {
         cx: &App,
     ) -> Result<(), InvalidInput> {
         match self {
+            Self::Export(_) => {}
             Self::Tempo(tool) => tool
                 .apply_tempos(candidate)
                 .map_err(|message| InvalidInput {
@@ -428,6 +441,7 @@ impl Editor {
                         .map(|_| input(tail.to_string(), cx)),
                 }
             }
+            Command::ExportVideo => Form::Export(Box::new(ExportTool::open(self, window, cx))),
             Command::MeasureBpm => Form::Tempo(Box::new(TempoTool::open(self, cx))),
             Command::Quick => Form::Quick {
                 bpm: input(chart.bpm_events[0].bpm.to_string(), cx),
@@ -480,19 +494,49 @@ impl Editor {
         cx.notify();
     }
 
+    pub(super) fn poll_dialog_runtime(&mut self, window: &mut Window) {
+        if let Some(mut dialog) = self.dialog.take() {
+            if let Form::Export(tool) = &mut dialog.form {
+                tool.poll_runtime(self);
+                if tool.needs_animation_frame() {
+                    window.request_animation_frame();
+                }
+            }
+            self.dialog = Some(dialog);
+        }
+    }
+
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Dialog {
-            form: Form::Tempo(tool),
-            ..
-        }) = self.dialog.take()
-        {
-            tool.restore(self);
+        match self.dialog.take() {
+            Some(Dialog {
+                form: Form::Tempo(tool),
+                ..
+            }) => {
+                tool.restore(self);
+            }
+            Some(Dialog {
+                form: Form::Export(mut tool),
+                ..
+            }) => {
+                tool.restore(self);
+            }
+            _ => {}
         }
         self.focus.focus(window);
         cx.notify();
     }
 
     fn apply_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(
+            self.dialog,
+            Some(Dialog {
+                form: Form::Export(_),
+                ..
+            })
+        ) {
+            self.trigger_export_primary(window, cx);
+            return;
+        }
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -530,7 +574,20 @@ impl Editor {
         let Some(dialog) = &self.dialog else { return };
         let key = &event.keystroke;
         match key.key.as_str() {
-            "escape" if key.modifiers == Modifiers::default() => self.close_dialog(window, cx),
+            "escape" if key.modifiers == Modifiers::default() => {
+                if let Some(tool) = self.export_tool()
+                    && tool.is_rendering()
+                {
+                    let mut dialog = self.dialog.take().unwrap();
+                    if let Form::Export(tool) = &mut dialog.form {
+                        tool.handle_escape(self);
+                    }
+                    self.dialog = Some(dialog);
+                    cx.notify();
+                } else {
+                    self.close_dialog(window, cx);
+                }
+            }
             "tab" if key.modifiers.is_subset_of(&Modifiers::shift()) => {
                 if key.modifiers.shift {
                     window.focus_prev();
@@ -564,6 +621,7 @@ impl Editor {
             .as_ref()
             .expect("dialog overlay requires an open dialog");
         let (title, body) = match &dialog.form {
+            Form::Export(tool) => ("导出谱面确认视频", tool.render(self, cx).into_any_element()),
             Form::Tempo(tool) => ("测量 BPM", tool.render(self, cx).into_any_element()),
             Form::RepairEnd { entry, start, end } => (
                 "修正曲尾音符",
@@ -665,11 +723,15 @@ impl Editor {
                 ("谱面元数据", body.into_any_element())
             }
         };
+        let is_export = matches!(dialog.form, Form::Export(_));
+        let export_rendering = matches!(&dialog.form, Form::Export(tool) if tool.is_rendering());
         let can_apply = dialog.form.can_apply();
-        let cancel = button("dialog-cancel", "取消", false)
+        let cancel_label = if is_export { "关闭" } else { "取消" };
+        let cancel = button("dialog-cancel", cancel_label, false)
             .when(!can_apply, |b| b.track_focus(&dialog.apply_button))
             .on_click(cx.listener(|editor, _, window, cx| editor.close_dialog(window, cx)));
         let apply_label = match &dialog.form {
+            Form::Export(tool) => tool.primary_button_label(),
             Form::Tempo(tool) if tool.staged_count() > 0 => {
                 format!("写入 {} 个变速点", tool.staged_count())
             }
@@ -689,7 +751,8 @@ impl Editor {
             });
         let panel = div()
             .w_full()
-            .max_w(px(504.))
+            .max_w(px(if is_export { 920. } else { 504. }))
+            .when(is_export, |p| p.h(px(692.)))
             .max_h(relative(1.))
             .min_h_0()
             .flex()
@@ -709,9 +772,23 @@ impl Editor {
                     .py(px(12.))
                     .border_b_1()
                     .border_color(rgb(DIVIDER))
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .when(is_export, |header| {
+                        header.child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(rgb(MUTED))
+                                .child("Space 试播 · I/O 设入出点 · Esc 关闭/取消"),
+                        )
+                    }),
             )
             .child(body)
             .when_some(dialog.error.clone(), |panel, error| {
@@ -735,7 +812,7 @@ impl Editor {
                     .py(px(10.))
                     .border_t_1()
                     .border_color(rgb(DIVIDER))
-                    .child(cancel)
+                    .when(!export_rendering, |footer| footer.child(cancel))
                     .child(apply),
             );
         div()
@@ -755,6 +832,18 @@ impl Editor {
             .tab_stop(false)
             .tab_group()
             .key_context("ArcadeDialog")
+            .when(matches!(dialog.form, Form::Export(_)), |overlay| {
+                overlay
+                    .capture_key_down(cx.listener(Self::capture_export_key))
+                    .capture_key_up(|event, window, cx| {
+                        if event.keystroke.key == "space"
+                            && event.keystroke.modifiers == Modifiers::none()
+                        {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
+            })
             .when(matches!(dialog.form, Form::Tempo(_)), |overlay| {
                 overlay
                     .capture_key_down(cx.listener(Self::capture_tap))
@@ -1153,5 +1242,50 @@ mod tests {
         });
         click(cx, "dialog-apply");
         assert!(view.read_with(cx, |v, _| v.dialog.is_none() && !v.history.can_undo()));
+    }
+
+    #[gpui::test]
+    fn export_video_dialog_preserves_chart_and_supports_presets_mark_in_out_and_step(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, cx) = editor(cx, |_| {});
+        let original = view.read_with(cx, |v, _| {
+            v.engine.seek(2.5);
+            v.chart.clone()
+        });
+        cx.simulate_resize(size(px(1320.), px(760.)));
+        cx.run_until_parked();
+        click(cx, "export-video");
+        cx.run_until_parked();
+
+        assert!(view.read_with(cx, |v, _| matches!(
+            v.dialog,
+            Some(super::Dialog {
+                form: Form::Export(_),
+                ..
+            })
+        )));
+
+        // Switch presets, toggle HUD, step preview, and mark In / Out without mutating chart.
+        click(cx, "export-preset-4"); // 9:16 vertical
+        click(cx, "export-preset-0"); // back to 1080p 60fps
+        click(cx, "export-toggle-hud");
+        click(cx, "export-toggle-hud");
+        click(cx, "export-step-next-s");
+        click(cx, "export-mark-in");
+        click(cx, "export-step-next-s");
+        click(cx, "export-mark-out");
+        click(cx, "export-speed-down");
+
+        // Escape closes the dialog and restores original playhead & unmodified chart.
+        cx.simulate_keystrokes("escape");
+        cx.update(|w, cx| {
+            let v = view.read(cx);
+            assert!(v.dialog.is_none() && v.focus.is_focused(w));
+            assert_eq!(v.chart, original);
+            assert!(!v.files.dirty);
+            assert!(!v.history.can_undo());
+            assert!((v.engine.time() - 2.5).abs() < 1e-6);
+        });
     }
 }

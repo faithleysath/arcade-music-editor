@@ -26,7 +26,8 @@
 
 Most rhythm-game chart editors are either browser-bound wrappers or tightly coupled to legacy toolchains. **Arcade Music Editor** is engineered from the ground up in **Rust** on top of Zed's GPU-accelerated **[GPUI](https://www.gpui.rs/)** framework:
 
-- **~6.8 MB single native binary** — zero Electron/WebView runtime overhead, instant startup, crisp Retina/HiDPI rendering.
+- **~8.9 MB single native binary** — zero Electron/WebView runtime overhead, instant startup, crisp Retina/HiDPI rendering.
+- **Premiere-style Chart Confirmation Video Export (`⌘/Ctrl + E`)** — live aspect-ratio preview monitor with `I`/`O` In/Out range trimming, `1080p`/`720p`/`2K`/`1:1`/`9:16` presets, `MP4 (H.264/AAC)`, `MOV (ProRes)`, `WebM (VP9)`, and zero-dependency `PNG Sequence + WAV`, multi-core `tiny-skia` + `rayon` rendering (>70 fps @ 1080p), broadcast HUD overlay (title, difficulty, live combo, BPM, progress bar), and sample-accurate 48 kHz music + hitsound + metronome mix.
 - **Dual radial layouts (8K Circular & 6K Hexagonal)** — live radial approach preview (`1.0–10.0` note speed in `0.5` steps) with chord guide arcs, receptor hit afterglow, and safe, undoable layout conversion.
 - **Lock-free real-time audio engine** — multi-format Symphonia decoding (`WAV`, `MP3`, `FLAC`, `OGG`, `M4A`/`AAC`) with `ArcSwap` schedule updates, sample-accurate `Playhead` interpolation, synthesized hitsounds, downbeat/beat metronome, `0.25×–1.0×` playback rate, lead-in pre-roll, and snapped **A–B loop** rehearsal.
 - **Premiere-inspired timeline workflow** — 1920 TPQ beat grid (`1/4` to `1/64` snap), mip-pyramid stereo waveform, rectangular marquee selection (including Hold bodies), `Select Forward (A)`, `Shift` axis-locked dragging, `Alt/Option` drag-to-duplicate, direct Hold cap trimming, clipboard paste aligned to playhead, and atomic multi-step undo/redo.
@@ -40,11 +41,17 @@ Most rhythm-game chart editors are either browser-bound wrappers or tightly coup
 <table>
   <tr>
     <td width="50%">
+      <img src="docs/assets/screenshot-export-video.png" alt="Premiere Pro-style Chart Confirmation Video Export dialog with live monitor and settings" />
+      <p align="center"><b>Chart Confirmation Video Export</b> — Live Program Monitor with In/Out scrubbing, presets, HUD toggle, audio mix &amp; FFmpeg / PNG+WAV output.</p>
+    </td>
+    <td width="50%">
       <img src="docs/assets/screenshot-6k-editor.png" alt="6-key hexagonal radial mode" />
       <p align="center"><b>6-Key Hexagonal Mode</b> — Flat-side hexagonal receptors, electric cyan single notes, amber chords &amp; hold rails.</p>
     </td>
-    <td width="50%">
-      <img src="docs/assets/screenshot-bpm-measure.png" alt="Measure BPM dialog with tap and automatic segmented analysis" />
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/assets/screenshot-bpm-measure.png" alt="Measure BPM dialog with tap and automatic segmented analysis" width="72%" />
       <p align="center"><b>Measure BPM Tool</b> — Real-time Tap BPM paired with automatic whole-track &amp; per-section tempo detection.</p>
     </td>
   </tr>
@@ -97,23 +104,28 @@ Launching with no arguments opens the built-in synthesized practice chart (**折
 | Scrub timeline / Zoom at judge line | Mouse wheel / `⌘/Ctrl` + Mouse wheel |
 | Undo / Redo | `⌘/Ctrl + Z` / `⌘/Ctrl + Shift + Z` (or `Y`) |
 | New (import audio) / Open / Save / Save As | `⌘/Ctrl + N` / `O` / `S` / `Shift + S` |
+| Export chart confirmation video (`MP4`/`MOV`/`WebM`/`PNG+WAV`) | `⌘/Ctrl + E` |
 
 ---
 
 ## Architecture & Modular Crate
 
-The repository is structured into four cleanly separated modules gated by Cargo features:
+The repository is structured into five cleanly separated modules gated by Cargo features:
 
 ```mermaid
 flowchart LR
   UI["ui (GPUI)<br/>Timeline · Radial Canvas · Dialogs · IME"]
+  EXPORT["export<br/>tiny-skia · cosmic-text · rayon · Audio Mix · FFmpeg"]
   AUDIO["audio<br/>Symphonia · Peak Pyramid · Tempo · Lock-Free Engine"]
   MODEL["model<br/>ChartData · TempoMap · NoteIndex · Rules · History"]
   PROJ["project<br/>Atomic .arcproj ZIP Archive"]
 
+  UI --> EXPORT
   UI --> AUDIO
   UI --> MODEL
   UI --> PROJ
+  EXPORT --> AUDIO
+  EXPORT --> MODEL
   AUDIO --> MODEL
   PROJ --> MODEL
 ```
@@ -122,7 +134,8 @@ flowchart LR
 | --- | --- | --- |
 | **Core only** (`--no-default-features`) | `cargo test --no-default-features` | `model` + `project` (zero GUI/audio deps — ideal for CLI tools, validators, or converters) |
 | **Headless audio** (`--features audio`) | `cargo test --no-default-features --features audio` | Core + Symphonia decoding, waveform peak pyramid, onset BPM analysis, playback clock |
-| **Full desktop app** (default `desktop`) | `cargo test` | Full GPUI desktop editor (100 unit, visual, interaction & audio-alignment tests) |
+| **Headless video export** (`--features export`) | `cargo test --no-default-features --features export` | Audio + `tiny-skia` vector frame renderer, 48 kHz offline hitsound mixer, FFmpeg / PNG+WAV encoder |
+| **Full desktop app** (default `desktop`) | `cargo test` | Full GPUI desktop editor (112 unit, visual, interaction, export & audio-alignment tests) |
 
 ---
 

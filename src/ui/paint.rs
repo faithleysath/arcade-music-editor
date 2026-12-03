@@ -114,4 +114,64 @@ impl<'a> Painter<'a> {
         let origin = self.point(at) - point(line.width * 0.5, height * 0.5);
         let _ = line.paint(origin, height, self.window, self.cx);
     }
+    pub fn text_left(
+        &mut self,
+        at: [f32; 2],
+        text: impl Into<SharedString>,
+        size: f32,
+        color: Hsla,
+        mono: bool,
+    ) -> f32 {
+        let text = text.into();
+        let run = TextRun {
+            len: text.len(),
+            font: if mono {
+                font("Menlo")
+            } else {
+                font(".SystemUIFont")
+            },
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = self
+            .window
+            .text_system()
+            .shape_line(text, px(size), &[run], None);
+        let height = px(size * 1.25);
+        let origin = self.point(at);
+        let _ = line.paint(origin, height, self.window, self.cx);
+        f32::from(line.width)
+    }
+    pub fn text_right(
+        &mut self,
+        right_at: [f32; 2],
+        text: impl Into<SharedString>,
+        size: f32,
+        color: Hsla,
+        mono: bool,
+    ) -> f32 {
+        let text = text.into();
+        let run = TextRun {
+            len: text.len(),
+            font: if mono {
+                font("Menlo")
+            } else {
+                font(".SystemUIFont")
+            },
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = self
+            .window
+            .text_system()
+            .shape_line(text, px(size), &[run], None);
+        let height = px(size * 1.25);
+        let origin = self.point(right_at) - point(line.width, px(0.0));
+        let _ = line.paint(origin, height, self.window, self.cx);
+        f32::from(line.width)
+    }
 }

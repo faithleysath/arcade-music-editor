@@ -10,6 +10,7 @@
 | `⌘/Ctrl + O` | Open `.arcproj` project |
 | `⌘/Ctrl + S` | Save |
 | `⌘/Ctrl + Shift + S` | Save As |
+| `⌘/Ctrl + E` | Export chart confirmation video (Premiere-style export dialog) |
 | `⌘/Ctrl + W` | Close window (prompts if unsaved) |
 | `⌘ + Q` | Quit editor (macOS) |
 
@@ -64,3 +65,7 @@
 - **Tempo & Time Signature (`变速与拍号`)**: Manage piecewise BPM changes and meter changes (`2/4`, `3/4`, `4/4`, `6/8`, etc.).
 - **Metadata (`元数据`)**: Edit song title, artist, charter, difficulty name, and difficulty level with CJK IME support.
 - **6K / 8K Toggle**: Switch between 6-key hexagonal and 8-key circular layouts (warns before removing lane 7–8 notes, fully undoable).
+- **Export Video (`导出视频` / `⌘/Ctrl + E`)**:
+  - `Space`: Play / Pause live Program Monitor preview inside the export dialog.
+  - `I` / `O`: Mark custom In / Out points at the current monitor playhead.
+  - `Esc`: Cancel an active render (cleaning up partial temp files) or close the export dialog.

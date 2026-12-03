@@ -73,6 +73,25 @@ fn paint_preview(
         0.0,
         clear,
     );
+    paint_stage(p, center, judge, index, keys, speed, now, finish_at);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_stage(
+    p: &mut Painter<'_>,
+    center: [f32; 2],
+    judge: f32,
+    index: &NoteIndex,
+    keys: u8,
+    speed: f32,
+    now: f64,
+    finish_at: Option<f64>,
+) {
+    if judge <= 0.0 {
+        return;
+    }
+    let cube = keys == 6;
+    let clear = ink(0, 0.0);
     let rays: [Ray; 8] = std::array::from_fn(|lane| {
         let (dy, dx) = theta(lane as u8, keys).sin_cos();
         Ray {

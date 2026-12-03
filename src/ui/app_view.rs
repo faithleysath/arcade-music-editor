@@ -20,6 +20,7 @@ pub(super) enum Command {
     Open,
     Save,
     SaveAs,
+    ExportVideo,
     Close,
     Quick,
     MeasureBpm,
@@ -292,6 +293,7 @@ impl Editor {
             | Command::MeasureBpm
             | Command::Timing
             | Command::Metadata
+            | Command::ExportVideo
             | Command::RepairEnd => {
                 self.pointer = PointerState::default();
                 self.open_dialog(cmd, window, cx);
@@ -420,6 +422,7 @@ impl Editor {
 }
 impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.poll_dialog_runtime(window);
         let title = self.chart.metadata.title.trim();
         let title = if title.is_empty() { "未命名" } else { title };
         if self.window_label.0 != title || self.window_label.1 != self.files.dirty {

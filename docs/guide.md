@@ -45,3 +45,14 @@ Before placing notes, make sure the grid matches the music:
 - Use **设 A** / **设 B** / **循环** (`A–B Loop`) on the bottom transport bar to loop tricky phrases without manually seeking.
 - Check **预览流速** (`1.0–10.0`) to evaluate chart readability at different radial approach speeds.
 - Press **`⌘S` / `Ctrl+S`** to save everything into a single self-contained `.arcproj` file.
+
+## 6. Export a Chart Confirmation Video
+
+When you are ready to share your chart on Bilibili, YouTube, Discord, or QQ:
+
+1. Press **`⌘E` / `Ctrl+E`** or click **导出视频** (`Export Video`) on the toolbar.
+2. Inspect your framing inside the **Preview Monitor**: scrub the timeline bar, press **`Space`** to audition audio + hitsounds, or press **`I` / `O`** to mark a custom In/Out clip range (or select your existing **A–B Loop**).
+3. Choose a preset (`1080p 60fps`, `720p 60fps`, `2K 60fps`, `1:1 Square`, or `9:16 Vertical`), output format (`MP4 H.264/AAC`, `MOV ProRes`, `WebM VP9`, or zero-dependency `PNG Sequence + WAV`), export note speed, HUD toggle, and BGM / hitsound mix levels.
+4. Click **选择位置并导出** (`Choose Location & Export`). Watch live frame progress and speed, then click **在文件夹中显示** (`Reveal in Folder`) or **打开播放** (`Open Video`) once complete.
+
+> **FFmpeg note:** `MP4`, `MOV`, and `WebM` encoding uses your local `ffmpeg` binary (auto-detected from `PATH`, Homebrew, WinGet, Scoop, or custom path). Without FFmpeg installed, you can still export **PNG Sequence + WAV** natively and import it straight into Premiere Pro, After Effects, or DaVinci Resolve.

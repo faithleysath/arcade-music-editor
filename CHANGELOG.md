@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- **Premiere Pro-style Chart Confirmation Video Export (`⌘/Ctrl + E` or `导出视频` toolbar button)**:
+  - **Interactive Program Monitor**: Live aspect-ratio faithful preview (`16:9`, `1:1`, `9:16`) with draggable work-area scrubber, In/Out gold markers, real-time playback (`Space`), frame-stepping (`-1s`, `-1帧`, `+1帧`, `+1s`), and Premiere-style Mark In / Mark Out (`I` / `O`).
+  - **Presets & Formats**: Built-in `1080p 60fps`, `720p 60fps`, `2K 60fps`, `1:1 Square`, and `9:16 Vertical` presets; supports `MP4 (H.264 + AAC, BT.709, +faststart)`, `MOV (ProRes 422)`, `WebM (VP9 + Opus)`, and zero-dependency **`PNG Sequence + 16-bit WAV`** export (works even without FFmpeg installed).
+  - **High-speed offline renderer (`src/export/`)**: Pure-Rust SIMD `tiny-skia` + `cosmic-text` + `rayon` parallel batch frame rendering with 1:1 visual parity to the editor preview stage, optional broadcast confirmation HUD (title, artist, charter, difficulty/mode pills, live auto-play combo, live BPM, measure:beat, progress bar, timecode), and non-destructive export note speed override.
+  - **Sample-accurate offline audio mixer**: 48 kHz stereo PCM resampling with exact chord-accented 8K/6K hitsounds, optional metronome, independent BGM / hitsound gain controls, automatic approach lead-in pre-roll, and post-EOF afterglow/audio tail.
+  - **Live encoding telemetry & safe output**: Real-time progress bar, render FPS / realtime multiplier, elapsed & ETA readouts, instant cooperative cancellation with automatic temp-file cleanup, atomic output replacement, and post-export **Reveal in Finder/Explorer** & **Open Video** actions.
+  - **Automatic FFmpeg discovery**: Auto-detects FFmpeg across `PATH`, app directory, Homebrew, WinGet, Scoop, and Chocolatey, plus manual binary path selection and platform install hints.
+- **New `--features export` headless Cargo feature tier**: Enables programmatic offline rendering and audio mixing without GPUI desktop dependencies, validated in CI alongside `core`, `audio`, and `desktop`.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
@@ -31,5 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Built-in practice chart (`折射练习`) synthesized on startup for immediate exploration.
 - **Modular library crate** with `desktop`, `audio`, and `--no-default-features` (pure chart model + archive) Cargo feature tiers.
 
-[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/faithleysath/arcade-music-editor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.2.0
 [0.1.0]: https://github.com/faithleysath/arcade-music-editor/releases/tag/v0.1.0
