@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Arcade Music Editor — Native GPU Rhythm Game Chart Editor</title>
+  <meta name="description" content="A native GPU-accelerated rhythm game chart editor for 8-key circular and 6-key hexagonal arcade layouts, written in Rust with GPUI." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Arcade Music Editor" />
+  <meta property="og:description" content="Native GPU-accelerated rhythm game chart editor for 8K circular and 6K hexagonal arcade layouts. Built in Rust with GPUI." />
+  <meta property="og:url" content="https://faithleysath.github.io/arcade-music-editor/" />
+  <meta property="og:image" content="https://faithleysath.github.io/arcade-music-editor/assets/social-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Arcade Music Editor" />
+  <meta name="twitter:description" content="Native 6.8 MB Rust + GPUI chart editor for 8-key circular &amp; 6-key hexagonal radial rhythm games." />
+  <meta name="twitter:image" content="https://faithleysath.github.io/arcade-music-editor/assets/social-preview.png" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d12;
+      --panel: #141720;
+      --panel-elev: #1b1f2b;
+      --rule: #282e3e;
+      --rule-strong: #394359;
+      --ink: #eef2f8;
+      --muted: #98a5bc;
+      --sky: #7dd3fc;
+      --pink: #ff58ad;
+      --gold: #ffda45;
+      --cyan: #41dcff;
+      --amber: #ffad43;
+      --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+      --font-mono: "JetBrains Mono", "Menlo", ui-monospace, SFMono-Regular, monospace;
+      --max-w: 1180px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.55;
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(640px 420px at 84% 6%, rgba(255, 88, 173, 0.085), transparent 70%),
+        radial-gradient(520px 380px at 14% 28%, rgba(65, 220, 255, 0.065), transparent 72%),
+        var(--bg);
+    }
+
+    a {
+      color: var(--sky);
+      text-decoration: none;
+    }
+    a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+    :focus-visible {
+      outline: 2px solid var(--sky);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: absolute;
+      inset-inline-start: -9999px;
+      inset-block-start: 0.5rem;
+      background: var(--panel-elev);
+      color: var(--ink);
+      padding: 0.5rem 0.9rem;
+      border: 1px solid var(--sky);
+      border-radius: 6px;
+      z-index: 100;
+    }
+    .skip-link:focus { inset-inline-start: 0.75rem; }
+
+    .wrap {
+      max-width: var(--max-w);
+      margin-inline: auto;
+      padding-inline: clamp(1.1rem, 3.2vw, 2.25rem);
+    }
+
+    /* Top navigation bar */
+    header.site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(12px);
+      background: rgba(11, 13, 18, 0.84);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 60px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 1rem;
+      letter-spacing: -0.015em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      display: block;
+    }
+
+    nav.top-nav {
+      display: flex;
+      align-items: center;
+      gap: clamp(0.75rem, 2vw, 1.5rem);
+      font-size: 0.92rem;
+    }
+    nav.top-nav a {
+      color: var(--muted);
+    }
+    nav.top-nav a:hover {
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .lang-toggle {
+      appearance: none;
+      background: var(--panel);
+      color: var(--ink);
+      border: 1px solid var(--rule-strong);
+      border-radius: 6px;
+      padding: 0.32rem 0.68rem;
+      font: 500 0.84rem/1 var(--font-mono);
+      cursor: pointer;
+    }
+    .lang-toggle:hover { border-color: var(--sky); }
+
+    /* Hero section: asymmetric editorial split with live radial playfield simulator */
+    .hero {
+      padding-block: clamp(2.8rem, 6vw, 4.8rem) clamp(2.2rem, 4vw, 3.5rem);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) minmax(290px, 0.82fr);
+      gap: clamp(2rem, 4vw, 3.5rem);
+      align-items: center;
+    }
+
+    .hero h1 {
+      margin: 0 0 1rem;
+      font-size: clamp(2.25rem, 4.9vw, 3.7rem);
+      line-height: 1.06;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+      max-width: 15ch;
+    }
+
+    .hero-lead {
+      margin: 0 0 1.65rem;
+      font-size: clamp(1.02rem, 1.5vw, 1.16rem);
+      color: var(--muted);
+      max-width: 54ch;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.72rem 1.2rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      border: 1px solid var(--rule-strong);
+      color: var(--ink);
+      background: var(--panel-elev);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--sky); }
+
+    .btn-primary {
+      background: var(--ink);
+      color: #0b0d12;
+      border-color: var(--ink);
+    }
+    .btn-primary:hover {
+      background: #ffffff;
+      border-color: #ffffff;
+    }
+
+    .hero-specs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.9rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--rule);
+      max-width: 540px;
+    }
+
+    .spec-item dt {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin: 0 0 0.2rem;
+    }
+    .spec-item dd {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Interactive radial canvas simulator (single bold signature centerpiece) */
+    .radial-stage {
+      background: var(--panel);
+      border: 1px solid var(--rule);
+      border-radius: 14px;
+      padding: 1rem;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 380px;
+    }
+
+    .stage-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid var(--rule);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .stage-controls {
+      display: inline-flex;
+      gap: 0.35rem;
+    }
+
+    .mini-btn {
+      appearance: none;
+      background: var(--panel-elev);
+      color: var(--ink);
+      border: 1px solid var(--rule-strong);
+      border-radius: 5px;
+      padding: 0.3rem 0.62rem;
+      font: 500 0.78rem/1.1 var(--font-mono);
+      cursor: pointer;
+    }
+    .mini-btn[aria-pressed="true"] {
+      background: #1f3947;
+      border-color: #4b8ca8;
+      color: #bae6fd;
+    }
+
+    .radial-canvas-wrap {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      max-width: 390px;
+      margin-inline: auto;
+      background: #0b0d12;
+      border-radius: 10px;
+      border: 1px solid #1f2432;
+      overflow: hidden;
+    }
+
+    canvas#radial-demo {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .stage-caption {
+      margin: 0.75rem 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* Section rhythm */
+    section.block {
+      padding-block: clamp(2.8rem, 5.5vw, 4.4rem);
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: clamp(1.5rem, 2.8vw, 2.05rem);
+      letter-spacing: -0.025em;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 58ch;
+      font-size: 0.96rem;
+    }
+
+    /* Screenshot Tabs (Modern Web Guidance compliant: aria-selected + border ::after + inner panel wrapper) */
+    .tabs-bar {
+      display: flex;
+      gap: 0.25rem;
+      overflow-x: auto;
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 1.15rem;
+      scrollbar-width: none;
+    }
+    .tabs-bar::-webkit-scrollbar { display: none; }
+
+    .tabs-bar [role="tab"] {
+      position: relative;
+      flex: none;
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      padding: 0.72rem 1.05rem;
+      font: 500 0.93rem/1.2 var(--font-sans);
+      cursor: pointer;
+    }
+
+    .tabs-bar [role="tab"]:hover { color: var(--ink); }
+
+    .tabs-bar [role="tab"][aria-selected="true"] {
+      color: var(--ink);
+    }
+    .tabs-bar [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 2.5px solid var(--sky);
+    }
+
+    .panels-stack {
+      display: grid;
+    }
+
+    .panels-stack > [role="tabpanel"] {
+      grid-area: 1 / 1;
+    }
+
+    .panel-frame {
+      background: var(--panel);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 0.65rem;
+    }
+
+    .panel-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 7px;
+      background: #0b0d12;
+    }
+
+    .panel-note {
+      margin: 0.75rem 0.25rem 0.2rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    /* Capabilities architectural ledger (hairline grid, zero card clutter) */
+    .ledger {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-top: 1px solid var(--rule);
+    }
+
+    .ledger-row {
+      padding: 1.4rem 1.5rem 1.4rem 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .ledger-row:nth-child(even) {
+      padding-left: 1.75rem;
+      padding-right: 0;
+      border-left: 1px solid var(--rule);
+    }
+
+    .ledger-row h3 {
+      margin: 0 0 0.45rem;
+      font-size: 1.08rem;
+      letter-spacing: -0.015em;
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      display: inline-block;
+      flex: none;
+    }
+
+    .ledger-row p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+      max-width: 52ch;
+    }
+
+    /* Shortcuts & Install two-column band */
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: clamp(1.8rem, 4vw, 3.2rem);
+      align-items: start;
+    }
+
+    table.keys-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.91rem;
+    }
+
+    table.keys-table th,
+    table.keys-table td {
+      text-align: left;
+      padding: 0.62rem 0.5rem;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: top;
+    }
+
+    table.keys-table th {
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 0.84rem;
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 0.14rem 0.42rem;
+      border-radius: 5px;
+      border: 1px solid var(--rule-strong);
+      background: var(--panel-elev);
+      color: var(--ink);
+      font: 500 0.8rem/1.3 var(--font-mono);
+    }
+
+    .install-panel {
+      background: var(--panel);
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      padding: 1.4rem;
+    }
+
+    .install-panel h3 {
+      margin: 0 0 0.5rem;
+      font-size: 1.08rem;
+    }
+    .install-panel p {
+      margin: 0 0 1rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    pre.code-block {
+      margin: 0 0 1.1rem;
+      padding: 0.9rem 1rem;
+      background: #0b0d12;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      overflow-x: auto;
+      font: 400 0.84rem/1.55 var(--font-mono);
+      color: #d6e4f5;
+    }
+
+    .tiers {
+      list-style: none;
+      margin: 1rem 0 0;
+      padding: 1rem 0 0;
+      border-top: 1px solid var(--rule);
+      display: grid;
+      gap: 0.55rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .tiers code {
+      font-family: var(--font-mono);
+      color: var(--sky);
+      font-size: 0.82rem;
+    }
+
+    footer.site-footer {
+      padding-block: 2rem 2.6rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+    }
+    .footer-links a { color: var(--muted); }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 900px) {
+      .hero-grid,
+      .ledger,
+      .two-col {
+        grid-template-columns: 1fr;
+      }
+      .ledger-row,
+      .ledger-row:nth-child(even) {
+        padding: 1.2rem 0;
+        border-left: 0;
+      }
+      .hero h1 { max-width: 18ch; }
+    }
+
+    @media (max-width: 580px) {
+      .hero-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      nav.top-nav a.hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top">
+        <img src="assets/logo.svg" alt="" width="30" height="30" />
+        <span>Arcade Music Editor</span>
+      </a>
+      <nav class="top-nav" aria-label="Primary">
+        <a href="#preview" data-i18n="nav_preview">Screens</a>
+        <a href="#capabilities" data-i18n="nav_features">Architecture</a>
+        <a href="#install" data-i18n="nav_install">Install</a>
+        <a class="hide-sm" href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/format.md" data-i18n="nav_spec">.arcproj Spec</a>
+        <a href="https://github.com/faithleysath/arcade-music-editor">GitHub</a>
+        <button id="lang-btn" class="lang-toggle" type="button" aria-label="Switch language">中文</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <h1 data-i18n="hero_title">Native radial charting at 60 fps.</h1>
+          <p class="hero-lead" data-i18n="hero_lead">
+            Arcade Music Editor is a GPU-accelerated desktop chart editor built in Rust with GPUI for 8-key circular and 6-key hexagonal arcade rhythm games—combining a Premiere-style lane timeline, lock-free real-time audio, and self-contained .arcproj archives.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/faithleysath/arcade-music-editor/releases/latest" data-i18n="cta_download">Download v0.1.0</a>
+            <a class="btn" href="https://github.com/faithleysath/arcade-music-editor" data-i18n="cta_github">View on GitHub</a>
+            <a class="btn" href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/guide.md" data-i18n="cta_guide">Charting Guide</a>
+          </div>
+          <dl class="hero-specs">
+            <div class="spec-item">
+              <dt data-i18n="spec_bin_k">Release binary</dt>
+              <dd>6.8 MB · Rust + GPUI</dd>
+            </div>
+            <div class="spec-item">
+              <dt data-i18n="spec_grid_k">Timing grid</dt>
+              <dd>1920 TPQ · 1/4–1/64</dd>
+            </div>
+            <div class="spec-item">
+              <dt data-i18n="spec_test_k">Test suite</dt>
+              <dd data-i18n="spec_test_v">100 automated checks</dd>
+            </div>
+          </dl>
+        </div>
+
+        <aside class="radial-stage" id="radial-stage" aria-label="Interactive radial motion preview">
+          <div class="stage-bar">
+            <span id="stage-readout">8K · 120 BPM · SPD 8.0</span>
+            <div class="stage-controls">
+              <button type="button" class="mini-btn" id="btn-8k" aria-pressed="true">8K</button>
+              <button type="button" class="mini-btn" id="btn-6k" aria-pressed="false">6K</button>
+              <button type="button" class="mini-btn" id="btn-play" aria-pressed="true" data-i18n="btn_pause">Pause</button>
+            </div>
+          </div>
+          <div class="radial-canvas-wrap">
+            <canvas id="radial-demo" width="760" height="760"></canvas>
+          </div>
+          <p class="stage-caption" data-i18n="stage_caption">
+            Live simulation of the editor's exact RadialTiming growth, travel, chord arc, and receptor afterglow equations.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="preview" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-i18n="preview_h2">Inside the desktop workspace</h2>
+          <p data-i18n="preview_p">Captured directly from the compiled macOS binary running the built-in synthesized practice chart.</p>
+        </div>
+
+        <div class="tabs-bar" role="tablist" aria-label="Editor screenshots">
+          <button type="button" role="tab" id="tab-8k" aria-selected="true" tabindex="0" data-i18n="tab_8k">8-Key Circular</button>
+          <button type="button" role="tab" id="tab-6k" aria-selected="false" tabindex="-1" data-i18n="tab_6k">6-Key Hexagonal</button>
+          <button type="button" role="tab" id="tab-bpm" aria-selected="false" tabindex="-1" data-i18n="tab_bpm">Measure BPM</button>
+        </div>
+
+        <div class="panels-stack">
+          <div role="tabpanel" id="panel-8k" aria-labelledby="tab-8k" tabindex="0">
+            <div class="panel-frame">
+              <img
+                src="assets/screenshot-8k-editor.png"
+                alt="Arcade Music Editor 8-key circular workspace showing stereo waveform timeline and radial preview"
+                width="2790"
+                height="1584"
+                fetchpriority="high"
+              />
+              <p class="panel-note" data-i18n="cap_8k">
+                Resizable split workspace: mip-pyramid stereo waveform and 1/16 beat grid on the left, live 8-key circular playfield with golden chord highlight and hold rail on the right.
+              </p>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-6k" aria-labelledby="tab-6k" hidden="until-found">
+            <div class="panel-frame">
+              <img
+                src="assets/screenshot-6k-editor.png"
+                alt="Arcade Music Editor 6-key hexagonal layout with cyan single notes and amber hold rail"
+                width="2790"
+                height="1584"
+                fetchpriority="low"
+                loading="lazy"
+              />
+              <p class="panel-note" data-i18n="cap_6k">
+                6-key hexagonal mode places receptors on flat sides of a hexagon with electric cyan single notes and amber chords; converting from 8K warns before removing lanes 7–8 and stays fully undoable.
+              </p>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-bpm" aria-labelledby="tab-bpm" hidden="until-found">
+            <div class="panel-frame">
+              <img
+                src="assets/screenshot-bpm-measure.png"
+                alt="Measure BPM dialog showing real-time Space tap readout and automatic whole-track and per-section tempo candidates"
+                width="2790"
+                height="1584"
+                fetchpriority="low"
+                loading="lazy"
+              />
+              <p class="panel-note" data-i18n="cap_bpm">
+                Combine median-filtered Space-tap BPM with background onset-correlation analysis to audition whole-track or per-section tempo candidates and commit them in one undoable step.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="capabilities" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-i18n="arch_h2">Built like a real-time audio instrument</h2>
+          <p data-i18n="arch_p">Zero WebView wrappers, zero heap allocations on the audio callback thread, and atomic file persistence from day one.</p>
+        </div>
+
+        <div class="ledger">
+          <article class="ledger-row">
+            <h3><span class="dot" style="background: var(--pink)"></span><span data-i18n="f1_t">Premiere-style timeline editing</span></h3>
+            <p data-i18n="f1_d">Marquee-select across Hold bodies, hit A for Select Forward, hold Alt/Option while dragging to duplicate phrases, lock axes with Shift, trim Hold caps directly, or paste chords aligned to the snapped playhead tick.</p>
+          </article>
+          <article class="ledger-row">
+            <h3><span class="dot" style="background: var(--gold)"></span><span data-i18n="f2_t">Lock-free sample-accurate playback</span></h3>
+            <p data-i18n="f2_d">Symphonia decodes WAV, MP3, FLAC, OGG, and M4A/AAC into stereo PCM plus peak mip pyramids. ArcSwap updates the active chart without blocking cpal, driving hitsounds, metronome, 0.25×–1.0× speed, and snapped A–B loops.</p>
+          </article>
+          <article class="ledger-row">
+            <h3><span class="dot" style="background: var(--cyan)"></span><span data-i18n="f3_t">Piecewise BPM &amp; time signatures</span></h3>
+            <p data-i18n="f3_d">Edit multi-section tempo changes and arbitrary meters (2/4, 3/4, 4/4, 6/8, 12/8) with binary-search TempoMap lookups, global millisecond offset, and automatic EOF boundary repair when tempo edits push notes past track end.</p>
+          </article>
+          <article class="ledger-row">
+            <h3><span class="dot" style="background: var(--sky)"></span><span data-i18n="f4_t">Atomic .arcproj archives &amp; Rust crate</span></h3>
+            <p data-i18n="f4_d">Each .arcproj bundles strictly validated chart.json alongside the untouched source audio file, written via temp file + fsync + atomic rename. Reuse the core model/project crate headlessly with default-features = false.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="block">
+      <div class="wrap two-col">
+        <div>
+          <h2 style="margin:0 0 1rem; font-size:1.45rem; letter-spacing:-0.02em;" data-i18n="keys_h2">Core controls</h2>
+          <table class="keys-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_action">Action</th>
+                <th data-i18n="th_shortcut">Shortcut</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td data-i18n="k_play">Play / Pause with lead-in</td><td><kbd>Space</kbd></td></tr>
+              <tr><td data-i18n="k_tools">Select / Forward / Tap / Hold / Eraser</td><td><kbd>V</kbd> <kbd>A</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+              <tr><td data-i18n="k_snap">Step playhead / Change snap grid</td><td><kbd>↑</kbd> <kbd>↓</kbd> / <kbd>[</kbd> <kbd>]</kbd></td></tr>
+              <tr><td data-i18n="k_dup">Duplicate / Lock axis while dragging</td><td><kbd>⌥/Alt</kbd> / <kbd>Shift</kbd> + Drag</td></tr>
+              <tr><td data-i18n="k_nudge">Nudge selection (time / lane)</td><td><kbd>⌥/Alt</kbd> + <kbd>↑ ↓ ← →</kbd></td></tr>
+              <tr><td data-i18n="k_clip">Cut / Copy / Paste to playhead</td><td><kbd>⌘/Ctrl</kbd> + <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd></td></tr>
+              <tr><td data-i18n="k_zoom">Zoom timeline around judge line</td><td><kbd>⌘/Ctrl</kbd> + Wheel</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="install-panel">
+          <h3 data-i18n="inst_h3">Get started in 30 seconds</h3>
+          <p data-i18n="inst_p">Download a pre-built macOS, Linux, or Windows binary from GitHub Releases, or compile natively with Rust 1.85+ (2024 edition):</p>
+          <pre class="code-block"><code>git clone https://github.com/faithleysath/arcade-music-editor.git
+cd arcade-music-editor
+cargo run --release</code></pre>
+          <div class="hero-actions" style="margin-bottom:0;">
+            <a class="btn btn-primary" href="https://github.com/faithleysath/arcade-music-editor/releases/latest" data-i18n="cta_releases">GitHub Releases</a>
+            <a class="btn" href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/shortcuts.md" data-i18n="cta_shortcuts">All Shortcuts</a>
+          </div>
+          <ul class="tiers">
+            <li><code>cargo test --no-default-features</code> — <span data-i18n="tier1">Pure chart model &amp; .arcproj ZIP archive</span></li>
+            <li><code>cargo test --no-default-features --features audio</code> — <span data-i18n="tier2">Headless Symphonia decoder, waveform &amp; BPM analyzer</span></li>
+            <li><code>cargo test</code> — <span data-i18n="tier3">Full GPUI desktop app &amp; visual interaction tests</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>Arcade Music Editor · MIT License · © 2026 faithleysath</div>
+      <div class="footer-links">
+        <a href="https://github.com/faithleysath/arcade-music-editor">GitHub</a>
+        <a href="https://github.com/faithleysath/arcade-music-editor/releases">Releases</a>
+        <a href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/guide.md">Guide</a>
+        <a href="https://github.com/faithleysath/arcade-music-editor/blob/main/docs/format.md">.arcproj Spec</a>
+        <a href="https://github.com/faithleysath/arcade-music-editor/discussions">Discussions</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      // 1. Bilingual EN / ZH-CN switcher
+      const dict = {
+        zh: {
+          nav_preview: "实机界面",
+          nav_features: "核心架构",
+          nav_install: "下载安装",
+          nav_spec: ".arcproj 规范",
+          hero_title: "60 帧原生径向街机写谱。",
+          hero_lead: "Arcade Music Editor 是使用 Rust 与 GPUI 打造的 GPU 加速桌面谱面编辑器，原生支持 8 键圆形与 6 键六边形街机布局——融合类 Premiere 时间线、无锁采样级音频引擎与防损坏 .arcproj 工程包。",
+          cta_download: "下载 v0.1.0",
+          cta_github: "访问 GitHub",
+          cta_guide: "写谱入门指南",
+          spec_bin_k: "发布体积",
+          spec_grid_k: "时间网格",
+          spec_test_k: "自动化测试",
+          spec_test_v: "100 项全链路校验",
+          btn_pause: "暂停",
+          btn_play: "播放",
+          stage_caption: "浏览器端实时复现编辑器内置的 RadialTiming 生长、飞行、同押弧与击打余晖公式。",
+          preview_h2: "桌面编辑器实机界面",
+          preview_p: "全部截图直接采集自编译后的原生 macOS 桌面程序与内置合成练习曲（折射练习）。",
+          tab_8k: "8 键圆形模式",
+          tab_6k: "6 键六边形模式",
+          tab_bpm: "测量 BPM 工具",
+          cap_8k: "可自由拖拽分屏工作区：左侧立体声波形金字塔与 1/16 吸附网格，右侧实时 8 键圆盘预览与金色同押引导弧。",
+          cap_6k: "6 键六边形模式将判定点置于正六边形平边中点，单点呈电光青、同押呈琥珀色；从 8K 切换时提示确认并支持撤销。",
+          cap_bpm: "将中位数抗漏拍的空格敲拍与后台起音相关自动分析结合，可逐段试听候选 BPM 并一次性原子写入工程。",
+          arch_h2: "像实时音频乐器一样严谨构建",
+          arch_p: "零 WebView 壳子、音频回调线程零堆分配、工程文件全程原子化落盘。",
+          f1_t: "类 Premiere 效率时间线",
+          f1_d: "支持跨 Hold 条身矩形框选、按 A 向后全选、Alt/Option 拖动复制整句、Shift 锁轴平移、直接拖拽修剪 Hold 首尾端点，以及对齐播放头的跨段粘贴。",
+          f2_t: "无锁采样级实时音频引擎",
+          f2_d: "Symphonia 原生解码 WAV、MP3、FLAC、OGG 与 M4A/AAC 并构建峰值金字塔；ArcSwap 无锁热更新谱面调度，驱动打击音、节拍器、0.25×–1.0× 慢放与 A–B 区间循环。",
+          f3_t: "多段变速、拍号与曲尾校验",
+          f3_d: "通过二分查找 TempoMap 支持任意 BPM 变速与 2/4、3/4、4/4、6/8 等拍号事件、毫秒级全局偏移，并在音符越出音频时长时提供一键定位修正。",
+          f4_t: "原子 .arcproj 工程包与模块化库",
+          f4_d: "单文件 ZIP 打包严格校验的 chart.json 与原始音频，采用临时文件 + fsync + 原子替换写入；可通过 default-features = false 无头复用数据模型与工程读写。",
+          keys_h2: "高频快捷键",
+          th_action: "操作",
+          th_shortcut: "快捷键 / 手势",
+          k_play: "播放 / 暂停（带前置预卷）",
+          k_tools: "选择 / 向后选 / Tap / Hold / 橡皮擦",
+          k_snap: "步进播放头 / 切换网格吸附",
+          k_dup: "拖动复制 / 拖动锁定时间或轨道轴",
+          k_nudge: "微调选中音符（时间 / 轨道）",
+          k_clip: "剪切 / 复制 / 粘贴到播放头",
+          k_zoom: "围绕判定线缩放时间线",
+          inst_h3: "30 秒上手体验",
+          inst_p: "前往 GitHub Releases 直接下载 macOS / Linux / Windows 预编译包，或使用 Rust 1.85+（2024 Edition）源码编译：",
+          cta_releases: "前往 Releases",
+          cta_shortcuts: "查看全部快捷键",
+          tier1: "纯数据模型与 .arcproj ZIP 工程读写（零图形依赖）",
+          tier2: "无头多格式音频解码、波形金字塔与 BPM 分析",
+          tier3: "完整 GPUI 桌面端与界面交互测试"
+        }
+      };
+
+      const enOriginals = {};
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        enOriginals[el.dataset.i18n] = el.textContent;
+      });
+
+      let lang = "en";
+      const langBtn = document.getElementById("lang-btn");
+      function applyLang(next) {
+        lang = next;
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        langBtn.textContent = lang === "zh" ? "EN" : "中文";
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.dataset.i18n;
+          el.textContent = lang === "zh" ? (dict.zh[key] ?? enOriginals[key]) : enOriginals[key];
+        });
+        updatePlayLabel();
+      }
+      langBtn.addEventListener("click", () => applyLang(lang === "en" ? "zh" : "en"));
+
+      // 2. Accessible Screenshot Tabs (selection follows focus + hidden="until-found" + beforematch)
+      const tablist = document.querySelector('[role="tablist"]');
+      const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+      const panels = tabs.map((t) => document.querySelector(`[aria-labelledby="${t.id}"]`));
+
+      function selectTab(index, moveFocus = false) {
+        tabs.forEach((tab, i) => {
+          const active = i === index;
+          tab.setAttribute("aria-selected", String(active));
+          tab.tabIndex = active ? 0 : -1;
+          const panel = panels[i];
+          if (active) {
+            panel.removeAttribute("hidden");
+            panel.tabIndex = 0;
+          } else {
+            panel.setAttribute("hidden", "until-found");
+            panel.removeAttribute("tabindex");
+          }
+        });
+        if (moveFocus) tabs[index].focus();
+      }
+
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => selectTab(index, false));
+        tab.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowRight") {
+            e.preventDefault();
+            selectTab((index + 1) % tabs.length, true);
+          } else if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            selectTab((index - 1 + tabs.length) % tabs.length, true);
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            selectTab(0, true);
+          } else if (e.key === "End") {
+            e.preventDefault();
+            selectTab(tabs.length - 1, true);
+          }
+        });
+      });
+
+      panels.forEach((panel, index) => {
+        panel.addEventListener("beforematch", () => selectTab(index, false));
+      });
+
+      // 3. Interactive RadialTiming Canvas Demo (exact equations from src/model/rules.rs)
+      const canvas = document.getElementById("radial-demo");
+      const ctx = canvas.getContext("2d");
+      const stage = document.getElementById("radial-stage");
+      const readout = document.getElementById("stage-readout");
+      const btn8k = document.getElementById("btn-8k");
+      const btn6k = document.getElementById("btn-6k");
+      const btnPlay = document.getElementById("btn-play");
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let keys = 8;
+      let playing = !reducedMotion;
+      let visible = true;
+      let simTime = 2.18;
+      let lastTs = null;
+      let rafId = null;
+
+      // Built-in demo pattern (4-second 2-bar loop at 120 BPM matching Editor::demo_song)
+      const LOOP_LEN = 4.0;
+      const demoNotes8 = [
+        { lane: 0, start: 0.25, end: 1.25, hold: true, chord: true },
+        { lane: 7, start: 0.25, end: 0.25, hold: false, chord: true },
+        { lane: 4, start: 0.75, end: 0.75, hold: false, chord: false },
+        { lane: 2, start: 1.25, end: 1.25, hold: false, chord: false },
+        { lane: 5, start: 1.75, end: 2.50, hold: true, chord: false },
+        { lane: 3, start: 2.25, end: 2.25, hold: false, chord: true },
+        { lane: 6, start: 2.25, end: 2.25, hold: false, chord: true },
+        { lane: 1, start: 2.75, end: 3.50, hold: true, chord: true },
+        { lane: 0, start: 2.75, end: 2.75, hold: false, chord: true },
+        { lane: 4, start: 3.25, end: 3.25, hold: false, chord: false },
+        { lane: 7, start: 3.75, end: 3.75, hold: false, chord: false }
+      ];
+
+      function updatePlayLabel() {
+        btnPlay.setAttribute("aria-pressed", String(playing));
+        const key = playing ? "btn_pause" : "btn_play";
+        btnPlay.textContent = lang === "zh" ? dict.zh[key] : (playing ? "Pause" : "Play");
+      }
+
+      function updateModeUI() {
+        btn8k.setAttribute("aria-pressed", String(keys === 8));
+        btn6k.setAttribute("aria-pressed", String(keys === 6));
+        readout.textContent = `${keys}K · 120 BPM · SPD 8.0`;
+      }
+
+      function radialTiming(k, speed) {
+        const ref = k === 6 ? 8.0 : 7.0;
+        const grow = k === 6 ? 0.22 : 0.30;
+        const travel = 0.30;
+        const spawnRadius = k === 6 ? 0.20 : 0.25;
+        const afterglow = k === 6 ? 0.14 : 0.40;
+        const factor = (ref + 2.0) / (2.0 + speed);
+        return {
+          approach: (grow + travel) * factor,
+          afterglow,
+          growFraction: grow / (grow + travel),
+          spawnRadius
+        };
+      }
+
+      function theta(lane, k) {
+        return -Math.PI / 2 + Math.PI / k + lane * (2 * Math.PI / k);
+      }
+
+      function drawFrame(now) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const cube = keys === 6;
+        const judge = Math.min(w, h) * (cube ? 0.365 : 0.41);
+        const timing = radialTiming(keys, 8.0);
+        const singleCol = cube ? "#41DCFF" : "#FF58AD";
+        const chordCol = cube ? "#FFAD43" : "#FFDA45";
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = "#0B0D12";
+        ctx.fillRect(0, 0, w, h);
+
+        const rays = Array.from({ length: keys }, (_, lane) => {
+          const a = theta(lane, keys);
+          return { dx: Math.cos(a), dy: Math.sin(a), a };
+        });
+
+        // Playfield housing
+        if (cube) {
+          ctx.beginPath();
+          const tan30 = Math.tan(Math.PI / 6);
+          rays.forEach((r, i) => {
+            const px = cx + r.dx * judge + r.dy * judge * tan30;
+            const py = cy + r.dy * judge - r.dx * judge * tan30;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.closePath();
+          ctx.fillStyle = "#181924";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(182, 190, 224, 0.55)";
+          ctx.lineWidth = 10;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(cx, cy, judge, 0, Math.PI * 2);
+          ctx.fillStyle = "#181924";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255, 249, 250, 0.82)";
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
+
+        // Receptors + key numbers
+        ctx.font = "600 22px 'JetBrains Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        rays.forEach((r, lane) => {
+          const rx = cx + r.dx * judge;
+          const ry = cy + r.dy * judge;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+          ctx.fillStyle = "#FFF9FA";
+          ctx.fill();
+          const lr = judge * (cube ? 1.12 : 1.13);
+          ctx.fillStyle = "#B9C4D8";
+          ctx.fillText(String(lane + 1), cx + r.dx * lr, cy + r.dy * lr);
+        });
+
+        // Helper for progress / radius / scale
+        const prog = (at, t) => Math.max(0, Math.min(1, 1 - (at - t) / timing.approach));
+        const radiusFor = (p) => {
+          const tr = Math.max(0, Math.min(1, (p - timing.growFraction) / (1 - timing.growFraction)));
+          return judge * (timing.spawnRadius + (1 - timing.spawnRadius) * tr);
+        };
+        const scaleFor = (p) => Math.max(0, Math.min(1, p / timing.growFraction));
+
+        const notes = demoNotes8.filter((n) => n.lane < keys);
+        const drawnGuides = new Set();
+
+        // Evaluate across wrap-around offsets (-LOOP_LEN, 0, +LOOP_LEN)
+        for (const shift of [-LOOP_LEN, 0, LOOP_LEN]) {
+          for (const n of notes) {
+            const start = n.start + shift;
+            const end = n.end + shift;
+            if (now < start - timing.approach) continue;
+            const ray = rays[n.lane];
+            const col = n.chord ? chordCol : singleCol;
+
+            if (!n.hold && now < start) {
+              const p = prog(start, now);
+              const r = radiusFor(p);
+              const sc = scaleFor(p);
+              if (!cube && n.chord && p < 1 && !drawnGuides.has(start)) {
+                drawnGuides.add(start);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.strokeStyle = "rgba(255, 218, 69, 0.35)";
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+              }
+              const x = cx + ray.dx * r;
+              const y = cy + ray.dy * r;
+              ctx.beginPath();
+              ctx.arc(x, y, Math.max(4, 24 * sc), 0, Math.PI * 2);
+              ctx.fillStyle = "#181924";
+              ctx.fill();
+              ctx.strokeStyle = col;
+              ctx.lineWidth = Math.max(2, 9 * sc);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(x, y, Math.max(2, 24 * sc + 4 * sc), 0, Math.PI * 2);
+              ctx.strokeStyle = "rgba(255,249,250,0.85)";
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            } else if (n.hold && now < end) {
+              const hp = prog(start, now);
+              const tp = prog(end, now);
+              const hr = radiusFor(hp);
+              const tr = radiusFor(tp);
+              const hx = cx + ray.dx * hr;
+              const hy = cy + ray.dy * hr;
+              const tx = cx + ray.dx * tr;
+              const ty = cy + ray.dy * tr;
+              ctx.save();
+              ctx.strokeStyle = col;
+              ctx.lineCap = "round";
+              ctx.lineWidth = 34;
+              ctx.globalAlpha = 0.28;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(hx, hy);
+              ctx.stroke();
+              ctx.globalAlpha = 1;
+              ctx.lineWidth = 6;
+              ctx.beginPath();
+              ctx.moveTo(tx, ty);
+              ctx.lineTo(hx, hy);
+              ctx.stroke();
+              for (const [px, py] of [[tx, ty], [hx, hy]]) {
+                ctx.beginPath();
+                ctx.arc(px, py, 16, 0, Math.PI * 2);
+                ctx.fillStyle = "#181924";
+                ctx.fill();
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 5;
+                ctx.stroke();
+              }
+              ctx.restore();
+            } else {
+              const hit = n.hold ? end : start;
+              if (now >= hit && now < hit + timing.afterglow) {
+                const intensity = 1 - (now - hit) / timing.afterglow;
+                const rx = cx + ray.dx * judge;
+                const ry = cy + ray.dy * judge;
+                ctx.save();
+                ctx.globalAlpha = intensity * 0.9;
+                ctx.beginPath();
+                ctx.arc(rx, ry, 20 + (1 - intensity) * 26, 0, Math.PI * 2);
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 5;
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
+          }
+        }
+      }
+
+      function tick(ts) {
+        if (!playing || !visible) {
+          rafId = null;
+          lastTs = null;
+          return;
+        }
+        if (lastTs != null) {
+          simTime = (simTime + (ts - lastTs) / 1000) % LOOP_LEN;
+        }
+        lastTs = ts;
+        drawFrame(simTime);
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function ensureLoop() {
+        if (playing && visible && rafId == null) {
+          lastTs = null;
+          rafId = requestAnimationFrame(tick);
+        } else if ((!playing || !visible) && rafId != null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      btn8k.addEventListener("click", () => { keys = 8; updateModeUI(); drawFrame(simTime); });
+      btn6k.addEventListener("click", () => { keys = 6; updateModeUI(); drawFrame(simTime); });
+      btnPlay.addEventListener("click", () => {
+        playing = !playing;
+        updatePlayLabel();
+        ensureLoop();
+      });
+
+      // Pause canvas animation when off-screen (contentvisibilityautostatechange + IntersectionObserver fallback)
+      if ("contentVisibility" in document.documentElement.style) {
+        stage.addEventListener("contentvisibilityautostatechange", (event) => {
+          visible = !event.skipped;
+          ensureLoop();
+        });
+      } else {
+        new IntersectionObserver((entries) => {
+          visible = entries[0]?.isIntersecting ?? true;
+          ensureLoop();
+        }, { rootMargin: "120px" }).observe(stage);
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        visible = !document.hidden;
+        ensureLoop();
+      });
+
+      updateModeUI();
+      updatePlayLabel();
+      drawFrame(simTime);
+      ensureLoop();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Arcade Music Editor Logo">
+  <defs>
+    <radialGradient id="disc-bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#232638"/>
+      <stop offset="100%" stop-color="#11131C"/>
+    </radialGradient>
+    <linearGradient id="hold-pink" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF58AD"/>
+      <stop offset="100%" stop-color="#FF58AD" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="hold-cyan" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#41DCFF"/>
+      <stop offset="100%" stop-color="#41DCFF" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark container -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#0B0D12" stroke="#2D3240" stroke-width="4"/>
+
+  <!-- Playfield circular disc -->
+  <circle cx="128" cy="128" r="88" fill="url(#disc-bg)" stroke="#FFF9FA" stroke-opacity="0.82" stroke-width="3.5"/>
+
+  <!-- Subtle inner spawn ring + hexagonal ghost geometry -->
+  <circle cx="128" cy="128" r="24" fill="none" stroke="#7DD3FC" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <polygon points="128,74 174.8,101 174.8,155 128,182 81.2,155 81.2,101" fill="none" stroke="#41DCFF" stroke-opacity="0.22" stroke-width="1.75"/>
+
+  <!-- 8-key chord guide arc (yellow simultaneous hit between lanes 1 and 8) -->
+  <path d="M 103.5 68.8 A 64 64 0 0 1 152.5 68.8" fill="none" stroke="#FFDA45" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+
+  <!-- Approaching hold rail on lane 4 (bottom-right) -->
+  <path d="M 149 178 L 161 207" stroke="url(#hold-pink)" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="161" cy="207" r="7.5" fill="#FF58AD" stroke="#FFF9FA" stroke-width="2"/>
+
+  <!-- Approaching hold rail on lane 6 (bottom-left) in 6K cyan accent -->
+  <path d="M 107 178 L 95 207" stroke="url(#hold-cyan)" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="95" cy="207" r="7.5" fill="#41DCFF" stroke="#FFF9FA" stroke-width="2"/>
+
+  <!-- 8 receptor dots positioned at exact theta(lane, 8) angles: -90° + 22.5° + lane*45° -->
+  <!-- Lane 0: 22.5° from top -> (161.7, 46.7) -->
+  <circle cx="161.7" cy="46.7" r="6" fill="#FFDA45" stroke="#FFF9FA" stroke-width="2"/>
+  <!-- Lane 1: 67.5° -> (209.3, 94.3) -->
+  <circle cx="209.3" cy="94.3" r="4.5" fill="#FFF9FA"/>
+  <!-- Lane 2: 112.5° -> (209.3, 161.7) -->
+  <circle cx="209.3" cy="161.7" r="4.5" fill="#FFF9FA"/>
+  <!-- Lane 3: 157.5° -> (161.7, 209.3) -->
+  <circle cx="161.7" cy="209.3" r="4.5" fill="#FFF9FA" opacity="0.0"/>
+  <!-- Lane 4: 202.5° -> (94.3, 209.3) -->
+  <circle cx="94.3" cy="209.3" r="4.5" fill="#FFF9FA" opacity="0.0"/>
+  <!-- Lane 5: 247.5° -> (46.7, 161.7) -->
+  <circle cx="46.7" cy="161.7" r="4.5" fill="#FFF9FA"/>
+  <!-- Lane 6: 292.5° -> (46.7, 94.3) -->
+  <circle cx="46.7" cy="94.3" r="4.5" fill="#FFF9FA"/>
+  <!-- Lane 7: 337.5° -> (94.3, 46.7) -->
+  <circle cx="94.3" cy="46.7" r="6" fill="#FFDA45" stroke="#FFF9FA" stroke-width="2"/>
+
+  <!-- Traveling chord notes on lanes 0 and 7 -->
+  <circle cx="152.5" cy="68.8" r="9.5" fill="none" stroke="#FFDA45" stroke-width="4.2"/>
+  <circle cx="103.5" cy="68.8" r="9.5" fill="none" stroke="#FFDA45" stroke-width="4.2"/>
+
+  <!-- Traveling single tap on lane 1 -->
+  <circle cx="187.2" cy="103.5" r="9" fill="none" stroke="#FF58AD" stroke-width="4"/>
+
+  <!-- Center playhead waveform mark -->
+  <g stroke="#7DD3FC" stroke-width="3.2" stroke-linecap="round">
+    <line x1="112" y1="128" x2="112" y2="128"/>
+    <line x1="120" y1="120" x2="120" y2="136"/>
+    <line x1="128" y1="112" x2="128" y2="144"/>
+    <line x1="136" y1="121" x2="136" y2="135"/>
+    <line x1="144" y1="128" x2="144" y2="128"/>
+  </g>
+</svg>

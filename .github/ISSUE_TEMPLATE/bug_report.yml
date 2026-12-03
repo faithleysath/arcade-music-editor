@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a crash, audio sync problem, UI glitch, or incorrect chart behavior.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill out the details below so we can reproduce and fix it quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact actions to trigger the issue.
+      placeholder: |
+        1. Launch Arcade Music Editor
+        2. Import an audio file (format: ...)
+        3. Click / press ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (Wayland)
+        - Linux (X11)
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App Version / Commit
+      placeholder: e.g. v0.1.0 or commit SHA
+    validations:
+      required: true
+  - type: input
+    id: audio_format
+    attributes:
+      label: Audio Format (if relevant)
+      placeholder: e.g. WAV 44.1kHz, MP3, FLAC, M4A/AAC, OGG
+  - type: textarea
+    id: context
+    attributes:
+      label: Screenshots, logs, or sample chart
+      description: Attach screenshots, error banners, or minimal reproduction notes if helpful.

@@ -1,0 +1,24 @@
+name: Feature Request
+description: Suggest a new charting tool, layout, export format, or workflow improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or charting workflow need
+      description: Describe the pain point or task you are trying to accomplish while charting.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should the editor behave (controls, shortcuts, UI, or file format)?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or other editors' conventions worth referencing.
