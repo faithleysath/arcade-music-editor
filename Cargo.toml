@@ -36,7 +36,7 @@ crossbeam-queue = { version = "0.3", optional = true }
 arc-swap = { version = "1", optional = true }
 symphonia = { version = "0.6.1", optional = true, features = ["mp3", "ogg", "vorbis", "flac", "wav", "pcm", "isomp4", "aac"] }
 tiny-skia = { version = "0.11.4", optional = true }
-cosmic-text = { version = "0.14.2", optional = true }
+cosmic-text = { version = "0.19.0", optional = true }
 rayon = { version = "1.12.0", optional = true }
 gpui = { version = "=0.2.2", features = ["runtime_shaders"], optional = true }
 rfd = { version = "0.18", optional = true }
